@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 func validProfile(p string) bool {
@@ -91,37 +93,86 @@ func (k Kit) profileLabel(id string, t Task) string {
 	return "auto/" + selectedProfile(t, "execute", plan)
 }
 
-// parseSubmission supports an optional base plus a single explicit profile.
-// Existing add/plan invocations with only a base remain valid.
-func parseSubmission(a []string) (string, string, error) {
-	base, profile := "HEAD", "auto"
-	seenBase, seenProfile := false, false
+const maxTitleRunes = 120
+
+func validateTitle(title string) error {
+	if strings.TrimSpace(title) == "" || utf8.RuneCountInString(title) > maxTitleRunes {
+		return errors.New("title must contain 1–120 characters")
+	}
+	for _, r := range title {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return errors.New("title must be a single visible line")
+		}
+	}
+	return nil
+}
+
+// taskTitle works for both named submissions and legacy records. The original
+// description remains untouched, and is not rendered into the session list.
+func taskTitle(t Task) string {
+	title := strings.TrimSpace(t.Title)
+	if title == "" {
+		title = strings.SplitN(strings.TrimSpace(t.Description), "\n", 2)[0]
+	}
+	title = strings.Join(strings.Fields(clean(title)), " ")
+	if title == "" {
+		return "Untitled task"
+	}
+	runes := []rune(title)
+	if len(runes) > maxTitleRunes {
+		return string(runes[:maxTitleRunes-3]) + "..."
+	}
+	return title
+}
+
+// parseSubmission supports one optional base, profile, and explicit title.
+func parseSubmission(a []string) (string, string, string, error) {
+	base, profile, title := "HEAD", "auto", ""
+	seenBase, seenProfile, seenTitle := false, false, false
 	for i := 0; i < len(a); i++ {
 		s := a[i]
 		if s == "--profile" || strings.HasPrefix(s, "--profile=") {
 			if seenProfile {
-				return "", "", errors.New("duplicate profile")
+				return "", "", "", errors.New("duplicate profile")
 			}
 			seenProfile = true
 			if s == "--profile" {
 				i++
 				if i >= len(a) {
-					return "", "", errors.New("missing profile")
+					return "", "", "", errors.New("missing profile")
 				}
 				profile = a[i]
 			} else {
 				profile = strings.TrimPrefix(s, "--profile=")
 			}
 			if !validProfile(profile) {
-				return "", "", fmt.Errorf("invalid profile %q; use auto, quick, standard, or deep", profile)
+				return "", "", "", fmt.Errorf("invalid profile %q; use auto, quick, standard, or deep", profile)
 			}
+		} else if s == "--title" || strings.HasPrefix(s, "--title=") {
+			if seenTitle {
+				return "", "", "", errors.New("duplicate title")
+			}
+			seenTitle = true
+			if s == "--title" {
+				i++
+				if i >= len(a) {
+					return "", "", "", errors.New("missing title")
+				}
+				title = a[i]
+			} else {
+				title = strings.TrimPrefix(s, "--title=")
+			}
+			if e := validateTitle(title); e != nil {
+				return "", "", "", e
+			}
+			title = strings.TrimSpace(title)
 		} else {
 			if seenBase || strings.HasPrefix(s, "-") {
-				return "", "", errors.New("expected one base ref and optional --profile")
+				return "", "", "", errors.New("expected one base ref and optional --profile/--title")
 			}
 			base = s
 			seenBase = true
 		}
 	}
-	return base, profile, nil
+	return base, profile, title, nil
 }

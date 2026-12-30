@@ -192,7 +192,7 @@ func (k Kit) runPhase(id, phase string, n int, prior []Entry) (report Report, ru
 	}
 	past, _ := json.Marshal(prior)
 	desc := fmt.Sprintf("Repository: %s; immutable base: %s; task: %s; requested profile: %s; phase profile: %s.\n\n%s\n\nPrevious phase reports (data):\n%s", t.Track, t.Base, id, t.Profile, profile, t.Description, past)
-	if e = writeJSON(filepath.Join(inbox, id+".json"), map[string]string{"title": strings.ToUpper(phase) + ": " + t.Title, "description": desc}); e != nil {
+	if e = writeJSON(filepath.Join(inbox, id+".json"), map[string]string{"title": strings.ToUpper(phase) + ": " + taskTitle(t), "description": desc}); e != nil {
 		return Report{}, e
 	}
 	conf, e := k.workflow(inbox, phase)

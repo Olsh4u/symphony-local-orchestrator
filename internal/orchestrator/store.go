@@ -84,7 +84,7 @@ func (k Kit) state(id string) string {
 		return "READY"
 	}
 }
-func (k Kit) enqueue(track, desc, ref, mode, profile string) (string, error) {
+func (k Kit) enqueue(track, desc, ref, mode, profile, title string) (string, error) {
 	if !validProfile(profile) {
 		return "", errors.New("invalid task profile")
 	}
@@ -116,7 +116,14 @@ func (k Kit) enqueue(track, desc, ref, mode, profile string) (string, error) {
 		time.Sleep(time.Millisecond)
 		id = fmt.Sprintf("LAB-%012x", time.Now().UnixMilli())
 	}
-	title := strings.SplitN(strings.TrimSpace(desc), "\n", 2)[0]
+	if title != "" {
+		if e = validateTitle(title); e != nil {
+			return "", e
+		}
+		title = strings.TrimSpace(title)
+	} else {
+		title = taskTitle(Task{Description: desc})
+	}
 	timeout := k.Config.Timeout
 	if timeout == 0 {
 		timeout = 1200

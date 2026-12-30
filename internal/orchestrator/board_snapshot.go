@@ -20,6 +20,7 @@ type boardTask struct {
 	ID             string
 	Task           Task
 	State, Profile string
+	Phase          string
 	Gates          []string
 }
 type boardStage struct {
@@ -52,7 +53,8 @@ func (k Kit) boardTasks() []boardTask {
 		if e != nil {
 			continue
 		}
-		tasks = append(tasks, boardTask{id, t, k.visibleState(id), k.profileLabel(id, t), k.outstandingGates(id)})
+		phase, _ := os.ReadFile(k.path(id, ".phase"))
+		tasks = append(tasks, boardTask{ID: id, Task: t, State: k.visibleState(id), Profile: k.profileLabel(id, t), Phase: strings.TrimSpace(string(phase)), Gates: k.outstandingGates(id)})
 	}
 	return tasks
 }

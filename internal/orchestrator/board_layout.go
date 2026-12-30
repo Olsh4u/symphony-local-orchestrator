@@ -134,7 +134,7 @@ func sessionRows(tasks []boardTask, selected, width, height int) []string {
 			prefix = "> "
 			selectedStart = len(rows)
 		}
-		titles := wrapTitle(t.Task.Title, max(1, width-2), 2)
+		titles := wrapTitle(taskTitle(t.Task), max(1, width-2), 2)
 		for n, title := range titles {
 			if n == 0 {
 				rows = append(rows, prefix+title)
@@ -205,7 +205,7 @@ func timeline(d boardDetail) []string {
 func sessionHeader(d boardDetail, now time.Time, width int) []string {
 	t := d.Task
 	lines := []string{"SESSION  " + t.ID}
-	lines = append(lines, wrapTitle(t.Task.Title, width, 3)...)
+	lines = append(lines, wrapTitle(taskTitle(t.Task), width, 3)...)
 	lines = append(lines, shortState(t.State)+"  |  "+clean(t.Task.Track)+"  |  "+t.Profile)
 	for _, s := range d.Stages {
 		if s.Status == "ACTIVE" && !s.Started.IsZero() {
@@ -319,23 +319,33 @@ func padLine(line string, width int) string {
 	line = clip(line, width)
 	return line + strings.Repeat(" ", max(0, width-displayWidth(line)))
 }
-func renderBoard(tasks []boardTask, selected, offset, rows, cols int, d boardDetail, now time.Time, details, sessions bool) (string, int) {
+func renderBoard(tasks []boardTask, selected, offset, rows, cols int, d boardDetail, now time.Time, details, sessions bool, filter boardFilter, total int) (string, int) {
 	rows, cols = max(1, rows), max(1, cols)
-	header := "SYMPHONY / SESSIONS   j/k or arrows: select  |  Tab/d: details  |  h/l: scroll  |  q: quit"
+	header := "SYMPHONY / SESSIONS   / search  f filter  |  j/k or arrows: select  |  Tab/d: details  |  h/l: scroll  |  q: quit"
 	if cols < 96 {
-		header = "SYMPHONY  j/k select  d details  s list  q quit"
+		header = "SYMPHONY  / search  f filter  j/k select  d info  s list  q"
 		if sessions {
-			header = "SYMPHONY  j/k select  Enter/s open  q quit"
+			header = "SYMPHONY  / search  f filter  j/k select  Enter/s open  q"
 		}
 	}
+	if filter.Editing {
+		header = "SEARCH  type to filter | Enter apply | Esc cancel | Ctrl-U clear"
+	}
 	lines := []string{header}
+	if rows > 1 {
+		lines = append(lines, filter.summary(len(tasks), total, cols))
+	}
 	if len(tasks) == 0 {
-		if rows > 1 {
-			lines = append(lines, "No sessions.")
+		if rows > 2 {
+			if total > 0 {
+				lines = append(lines, "No matching sessions. Change search or status filter.")
+			} else {
+				lines = append(lines, "No sessions.")
+			}
 		}
 	} else {
 		selected = max(0, min(selected, len(tasks)-1))
-		height := max(0, rows-2)
+		height := max(0, rows-3)
 		if cols >= 96 && rows >= 12 {
 			leftWidth := min(40, max(28, cols/3))
 			rightWidth := cols - leftWidth - 3

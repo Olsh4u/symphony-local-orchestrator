@@ -121,7 +121,7 @@ func TestBoardViewportAndSafeDetails(t *testing.T) {
 	now := time.Now()
 	d := boardDetail{Task: chosen, BlockedReason: blockReason("Codex requested operator approval; path: /absolute/synthetic/path"), LastActivity: now, Event: "Task paused", Stages: []boardStage{{Phase: "plan", Status: "READY", Started: now.Add(-time.Minute), Finished: now.Add(-time.Second)}, {Phase: "execute", Status: "PAUSED"}, {Phase: "review", Status: "PENDING"}}}
 	for _, size := range [][2]int{{24, 100}, {15, 40}, {7, 18}, {1, 2}} {
-		screen, _ := renderBoard(tasks, 15, 0, size[0], size[1], d, now, false, false)
+		screen, _ := renderBoard(tasks, 15, 0, size[0], size[1], d, now, false, false, boardFilter{}, len(tasks))
 		lines := strings.Split(screen, "\n")
 		if len(lines) > size[0] {
 			t.Fatal("viewport overflow", size, len(lines))
@@ -135,7 +135,7 @@ func TestBoardViewportAndSafeDetails(t *testing.T) {
 			t.Fatal("selected task not visible", screen)
 		}
 	}
-	screen, _ := renderBoard(tasks, 15, 0, 40, 100, d, now, true, false)
+	screen, _ := renderBoard(tasks, 15, 0, 40, 100, d, now, true, false, boardFilter{}, len(tasks))
 	if !strings.Contains(screen, "Operator approval required") || !strings.Contains(screen, "Production smoke not run") || strings.Contains(screen, "synthetic-private-value") || strings.Contains(screen, "/absolute/synthetic/path") {
 		t.Fatal(screen)
 	}
@@ -145,7 +145,7 @@ func TestBoardViewportAndSafeDetails(t *testing.T) {
 	if strings.Contains(clip("hello\x1b[31m\u202e", 15), "\x1b") {
 		t.Fatal("control escaped")
 	}
-	_, off := renderBoard(tasks, 15, 999, 15, 50, d, now, true, false)
+	_, off := renderBoard(tasks, 15, 999, 15, 50, d, now, true, false, boardFilter{}, len(tasks))
 	if off == 999 || off <= 0 {
 		t.Fatal(off)
 	}
@@ -185,7 +185,7 @@ func TestSessionLayoutOverviewAndToggle(t *testing.T) {
 		{Phase: "execute", Status: "ACTIVE", Started: now.Add(-23 * time.Second), Model: Model{"synthetic", "low"}, Timeout: 180},
 		{Phase: "review", Status: "PENDING", Model: Model{"synthetic", "low"}, Timeout: 180},
 	}}
-	overview, _ := renderBoard(tasks, 0, 0, 35, 140, d, now, false, false)
+	overview, _ := renderBoard(tasks, 0, 0, 35, 140, d, now, false, false, boardFilter{}, len(tasks))
 	for _, want := range []string{"SESSIONS  1/4", "ACTIVE", "QUEUED", "PAUSED", "COMPLETED", "ACTIVE ROLE  EXECUTE 1  |  23s elapsed", "OUTCOME", "SESSION ACTIVITY", "PLAN — READY (12s)", "EXECUTE 1 started", "1 unverified release gate(s)"} {
 		if !strings.Contains(overview, want) {
 			t.Fatal("overview omitted", want, overview)
@@ -203,17 +203,17 @@ func TestSessionLayoutOverviewAndToggle(t *testing.T) {
 	if strings.Index(overview, "PLAN — READY") > strings.Index(overview, "EXECUTE 1 started") {
 		t.Fatal("events not chronological")
 	}
-	detail, _ := renderBoard(tasks, 0, 0, 35, 140, d, now, true, false)
+	detail, _ := renderBoard(tasks, 0, 0, 35, 140, d, now, true, false, boardFilter{}, len(tasks))
 	for _, want := range []string{"ROLE GRAPH", "Production smoke not run", "synthetic / low / max 180s", "EXECUTE 1 [ACTIVE]"} {
 		if !strings.Contains(detail, want) {
 			t.Fatal("toggle lost detail", want, detail)
 		}
 	}
-	narrow, _ := renderBoard(tasks, 0, 0, 18, 72, d, now, false, false)
+	narrow, _ := renderBoard(tasks, 0, 0, 18, 72, d, now, false, false, boardFilter{}, len(tasks))
 	if strings.Contains(narrow, "Completed example task") || !strings.Contains(narrow, "ACTIVE ROLE") || !strings.Contains(narrow, "SESSION  "+tasks[0].ID) {
 		t.Fatal("narrow overview should be single selected session", narrow)
 	}
-	picker, _ := renderBoard(tasks, 0, 0, 18, 72, d, now, false, true)
+	picker, _ := renderBoard(tasks, 0, 0, 18, 72, d, now, false, true, boardFilter{}, len(tasks))
 	if !strings.Contains(picker, "SESSIONS  1/4") || !strings.Contains(picker, "Paused example task") || strings.Contains(picker, "ACTIVE ROLE") {
 		t.Fatal("narrow picker not isolated", picker)
 	}
