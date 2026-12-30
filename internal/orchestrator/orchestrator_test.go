@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -180,5 +181,46 @@ while true; do sleep 1; done
 	status, e := git(repo, "status", "--porcelain")
 	if e != nil || status != "" {
 		t.Fatal("main checkout touched", status, e)
+	}
+}
+
+func TestWorkflowCommandIsOneQuotedScalar(t *testing.T) {
+	k := Kit{Data: t.TempDir()}
+	w, e := k.workflow("/tmp/inbox", "plan")
+	if e != nil {
+		t.Fatal(e)
+	}
+	self, e := os.Executable()
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, line := range strings.Split(w, "\n") {
+		if strings.HasPrefix(line, "  command: ") {
+			value, e := strconv.Unquote(strings.TrimPrefix(line, "  command: "))
+			if e != nil || value != shell(self)+" app-server" {
+				t.Fatal("command must be one quoted YAML scalar", line, e)
+			}
+			return
+		}
+	}
+	t.Fatal("missing command")
+}
+
+func TestStoppedPhaseDoesNotLaunchAndCompletedReportSurvives(t *testing.T) {
+	k := Kit{Data: t.TempDir()}
+	if e := os.WriteFile(filepath.Join(k.Data, "STOP"), nil, 0600); e != nil {
+		t.Fatal(e)
+	}
+	r, e := k.runPhase("LAB-000000000000", "execute", 0, nil)
+	if e != nil || r.Status != "blocked" || r.Summary != "paused by operator" {
+		t.Fatal(r, e)
+	}
+	mark := filepath.Join(k.Data, "phase.review")
+	ready := Report{Status: "ready", Summary: "real report", Steps: []string{"change"}, Checks: []string{"verify"}, Paths: []string{"a.txt"}}
+	if e = writeJSON(mark, ready); e != nil {
+		t.Fatal(e)
+	}
+	if out, ok := completedReport(mark, "plan"); !ok || out.Status != "ready" {
+		t.Fatal(out, ok)
 	}
 }
