@@ -7,6 +7,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
+
+	"github.com/Olsh4u/symphony-local-orchestrator/internal/vault"
 )
 
 const usage = "Symphony Local Orchestrator - an isolated local agent workflow\n" +
@@ -41,6 +44,33 @@ func Run(args []string) error {
 	if args[0] == "--version" || args[0] == "version" {
 		fmt.Println("orchestrator", version())
 		return nil
+	}
+	if args[0] == "vault-mcp" {
+		// This process is launched by Codex over stdio and must not load the
+		// task queue or print normal CLI output.
+		if len(args) < 2 || len(args) > 4 {
+			return errors.New("vault-mcp <root> [mapping.json] [--allow-write]")
+		}
+		mapping := ""
+		allowWrite := false
+		for _, arg := range args[2:] {
+			if arg == "--allow-write" {
+				if allowWrite {
+					return errors.New("duplicate --allow-write")
+				}
+				allowWrite = true
+			} else if mapping == "" && !strings.HasPrefix(arg, "-") {
+				mapping = arg
+			} else {
+				return errors.New("invalid vault-mcp argument")
+			}
+		}
+		v, e := vault.Open(args[1], mapping, allowWrite)
+		if e != nil {
+			return e
+		}
+		defer v.Close()
+		return v.Serve(os.Stdin, os.Stdout)
 	}
 	k, e := loadKit()
 	if e != nil {

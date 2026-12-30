@@ -4,7 +4,7 @@ A minimal personal agent workflow over OpenAI Symphony, for macOS and Linux. One
 
 ## Quick start
 
-Requirements: Go 1.23+, Git, Python 3, mise, and an authorized Codex CLI on PATH.
+Requirements: Go 1.25+, Git, mise, and an authorized Codex CLI on PATH.
 
 Clone this repository, then run the bootstrap from its root:
 
@@ -28,7 +28,13 @@ orchestrator --version
 
 The Go binary alone does not include the Symphony runtime or policy files; keep the bootstrapped checkout and local config. Released versions can be pinned by replacing `@latest` with a release tag.
 
-Optional memory: set `vault` in the local config to an authorized Markdown directory. Copy `vault-tracks.example.json` to the ignored `vault-tracks.json` and adjust track→canonical note mappings. The small Python MCP bridge permits only visible Markdown paths, has no network/shell, and supports search, read, context, and new handoffs. Memory is disabled by default; enable only for data you are authorized to send to Codex. Local orchestration does not make Codex inference local or prevent model-provider access.
+Optional memory: set `vault` in the local config to an authorized Markdown directory. Copy `vault-tracks.example.json` to the ignored `vault-tracks.json` and adjust track→canonical note mappings. The built-in Go MCP bridge permits only visible Markdown paths, has no network/shell, and supports search, read, context, and new handoffs. Memory is disabled by default; enable only for data you are authorized to send to Codex. Local orchestration does not make Codex inference local or prevent model-provider access.
+
+### Upgrading from the initial wrapper
+
+Go 1.25+ is required for root-contained filesystem access used by the new vault server. Rebuild with `go build -o bin/orchestrator ./cmd/orchestrator` (or rerun setup). The configuration, vault track mapping, queue JSON, and handoff file formats are unchanged; no data migration is needed. Wait until your own worker is idle, stop it before replacing its binary, then restart when ready. The new binary starts its own `vault-mcp` subprocess instead of invoking an external interpreter. Old handoffs remain readable; read pagination offsets refer to redacted Unicode text.
+
+The vault bridge accepts only visible, regular Markdown files beneath the configured root, excludes symlinks, and limits individual notes to 8 MiB. Open-root containment and append-only handoff publication are filesystem-enforced. The plan/execute roles cannot invoke the writer; review is the only role given that capability. Redaction recognizes obvious credential labels, not every possible secret. Do not authorize sensitive material you cannot share.
 
 ## Daily use
 
@@ -78,6 +84,7 @@ Local JSON task store -> coordinator
 | `internal/orchestrator/flow.go` | Bounded phase progression and scope verification |
 | `internal/orchestrator/worker.go` | Local Symphony subprocess lifecycle and role dispatch |
 | `internal/orchestrator/board.go` | Read-only terminal view |
+| `internal/vault/` | Contained Markdown operations and MCP JSON-RPC stdio server |
 | `upstream-adapter/` | Small local tracker adapter for pinned Symphony |
 
 The internal package is deliberately cohesive: these files separate responsibilities, rather than introducing a service layer, repository interfaces, or additional packages that would only wrap the same state.
@@ -87,7 +94,7 @@ The internal package is deliberately cohesive: these files separate responsibili
 - One worker per data directory; run separate local instances/data roots only when genuinely independent. Use `ORCHESTRATOR_ROOT` and `ORCHESTRATOR_DATA` to choose the installation and state directory; configure repository roots separately. The same Go binary can be reused.
 - No automatic commits, fetches, pushes, merges, tags, deployment, cleanup, or deletion of worktrees. Worktree branches are `local-agent/<task-id>`; accepting a review does not deliver changes.
 - No hidden dependency on an existing checkout or personal vault. The upstream runtime is fetched at the pinned release by bootstrap.
-- The Go wrapper is intentionally dependency-free. The optional Python bridge is transitional and can be replaced without changing the local queue format.
+- The Go wrapper is intentionally dependency-free. The wrapper and optional Markdown MCP server are implemented in Go with the standard library; only the upstream Symphony runtime is Elixir.
 - The local adapter derives from the Symphony project and is supplied with upstream Apache-2.0 LICENSE/NOTICE.
 
 ## Public project development
@@ -99,7 +106,6 @@ Use public GitHub Issues exclusively for generic improvements to this standalone
 ```sh
 go test -v ./...
 go vet ./...
-python3 -m unittest -v test_vault.py
 mkdir -p bin
 go build -o bin/orchestrator ./cmd/orchestrator
 bin/orchestrator --help

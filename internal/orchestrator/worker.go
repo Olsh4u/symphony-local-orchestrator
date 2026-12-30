@@ -90,8 +90,16 @@ func (k Kit) appServer() error {
 		if phase == "review" {
 			tools = append(tools, "remember")
 		}
-		opts["mcp_servers.vault.command"] = "python3"
-		opts["mcp_servers.vault.args"] = []string{filepath.Join(k.Root, "vault_mcp.py"), k.Config.Vault, filepath.Join(k.Root, "vault-tracks.json")}
+		self, e := os.Executable()
+		if e != nil {
+			return e
+		}
+		opts["mcp_servers.vault.command"] = self
+		args := []string{"vault-mcp", k.Config.Vault, filepath.Join(k.Root, "vault-tracks.json")}
+		if phase == "review" {
+			args = append(args, "--allow-write")
+		}
+		opts["mcp_servers.vault.args"] = args
 		opts["mcp_servers.vault.enabled_tools"] = tools
 		for _, tool := range tools {
 			opts["mcp_servers.vault.tools."+tool+".approval_mode"] = "approve"

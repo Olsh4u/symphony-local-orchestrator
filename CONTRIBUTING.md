@@ -4,10 +4,10 @@ Keep the coordinator boring, predictable, and local-first. Start from a small is
 
 ## Local development
 
-- Use Go 1.23 or newer and Python 3 for the optional Markdown bridge tests.
+- Use Go 1.25 or newer. All wrapper and vault tests run with Go.
 - Create a branch from current `main`, address one issue, and follow the repository's [AGENTS.md](AGENTS.md).
 - Keep the Go wrapper dependency-free unless a concrete requirement cannot be implemented reasonably with the standard library. Avoid unrelated refactors.
-- Run `gofmt -w cmd internal`, `go test ./...`, `go vet ./...`, `python3 -m unittest -v test_vault.py`, and `go build -o bin/orchestrator ./cmd/orchestrator`.
+- Run `gofmt -w cmd internal`, `go test ./...`, `go vet ./...`, and `go build -o bin/orchestrator ./cmd/orchestrator`.
 - Use synthetic repositories and a fake runtime for automated tests. The full Symphony bootstrap and networked Codex integration are separate manual checks, only against authorized nonconfidential test data.
 - A pull request should reference its issue, explain the observable change, and list actual test results and known limitations. Preserve local policy and human delivery boundaries. Review before merging.
 
