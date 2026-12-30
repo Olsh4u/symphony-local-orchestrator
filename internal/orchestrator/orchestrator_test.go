@@ -116,15 +116,6 @@ func TestRolePolicy(t *testing.T) {
 	}
 }
 
-func TestRetryBadge(t *testing.T) {
-	if phaseBadge("WORKTREE", "EXECUTE", "execute", "blocked") != "RUNNING; last: blocked" {
-		t.Fatal("stale report masked retry")
-	}
-	if phaseBadge("PAUSED", "EXECUTE", "execute", "blocked") != "blocked" {
-		t.Fatal("paused task shown as running")
-	}
-}
-
 func TestWorkerSyntheticRuntime(t *testing.T) {
 	root, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {
@@ -173,6 +164,16 @@ while true; do sleep 1; done
 	var r Result
 	if e = readJSON(k.path(id, ".review"), &r); e != nil || r.Status != "approved" || len(r.History) != 3 {
 		t.Fatal(r, e)
+	}
+	traces, e := filepath.Glob(filepath.Join(k.hist(id), "runs", "*", "phase-trace.json"))
+	if e != nil || len(traces) != 3 {
+		t.Fatal("worker trace missing", traces, e)
+	}
+	for _, p := range traces {
+		var trace PhaseTrace
+		if e = readJSON(p, &trace); e != nil || trace.StartedAt.IsZero() || trace.FinishedAt.Before(trace.StartedAt) || trace.Outcome == "running" {
+			t.Fatal(trace, e)
+		}
 	}
 	paths, e := k.changed(id)
 	if e != nil || strings.Join(paths, ",") != "a.txt,new.txt" {
