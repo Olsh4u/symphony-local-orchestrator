@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -18,6 +19,7 @@ const usage = "Symphony Local Orchestrator - an isolated local agent workflow\n"
 	"  add <repo> <description> [base-ref]   Queue plan, execution, and review\n" +
 	"  plan <repo> <description> [base-ref]  Queue a read-only plan\n" +
 	"  execute <id>                         Promote a completed plan\n" +
+	"  rework <id>                          Authorize one extra round after changes_required\n" +
 	"  pause|resume <id>                    Pause or resume a task\n" +
 	"  show|diff <id>                       Inspect an isolated task\n" +
 	"\nQueue:\n" +
@@ -81,7 +83,7 @@ func Run(args []string) error {
 
 func run(k Kit, a []string) error {
 	if len(a) == 0 {
-		return errors.New("usage: orchestrator add|plan <repo> <task> [base], list, board, show|diff|pause|resume|execute <id>, start, stop, doctor")
+		return errors.New("usage: orchestrator add|plan <repo> <task> [base], list, board, show|diff|pause|resume|execute|rework <id>, start, stop, doctor")
 	}
 	switch a[0] {
 	case "add", "plan":
@@ -164,14 +166,25 @@ func run(k Kit, a []string) error {
 			return e
 		}
 		return k.start()
+	case "rework":
+		if e = k.rework(id); e != nil {
+			return e
+		}
+		fmt.Println(id, "one additional local rework round authorized")
+		return k.start()
 	case "diff":
 		return k.diff(id)
 	case "show":
-		fmt.Printf("%s %s\n%s\nBase: %s (%s)\nWorkspace: %s\n", id, k.state(id), t.Description, t.Base, t.Ref, k.work(id))
-		for _, p := range []string{k.path(id, ".review"), filepath.Join(k.hist(id), "status.json")} {
-			if b, e := os.ReadFile(p); e == nil {
-				fmt.Println(string(b))
+		fmt.Printf("%s %s\n%s\nBase: %s (%s)\nWorkspace: %s\n", id, k.visibleState(id), t.Description, t.Base, t.Ref, k.work(id))
+		if r, ok := k.currentResult(id); ok {
+			if r.Status == "approved" {
+				fmt.Println("Approved for human LOCAL review only; not release or delivery.")
 			}
+			b, _ := json.MarshalIndent(r, "", "  ")
+			fmt.Println(string(b))
+		}
+		for _, gate := range k.outstandingGates(id) {
+			fmt.Println("UNVERIFIED RELEASE GATE:", clean(gate))
 		}
 		return nil
 	}
