@@ -261,6 +261,10 @@ func (k Kit) currentResult(id string) (Result, bool) {
 
 func (k Kit) outstandingGates(id string) []string {
 	var gates []string
+	var plan Report
+	if readJSON(filepath.Join(k.hist(id), "plan-0.json"), &plan) == nil && validate("plan", plan) == nil {
+		gates = mergeGates(gates, plan.ReleaseGates)
+	}
 	for n := 0; n < maximumRounds; n++ {
 		for _, phase := range []string{"execute", "review"} {
 			var r Report

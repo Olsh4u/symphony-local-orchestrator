@@ -43,9 +43,6 @@ func validate(phase string, r Report) error {
 			return errors.New("complexity selection requires a valid plan preset and concrete reason")
 		}
 	}
-	if phase == "plan" && len(r.ReleaseGates) != 0 {
-		return errors.New("release gates belong to execution or review reports")
-	}
 	if e := validEvidence(phase, r, false); e != nil {
 		return e
 	}
