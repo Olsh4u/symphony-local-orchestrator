@@ -159,3 +159,104 @@ func (k Kit) promote(id string) error {
 	}
 	return os.Remove(k.path(id, ".review"))
 }
+
+// rework authorizes exactly one additional iteration, without changing any
+// completed role checkpoint or the frozen plan.
+func (k Kit) rework(id string) error {
+	t, e := k.task(id)
+	if e != nil {
+		return e
+	}
+	if t.Mode == "plan" || exists(k.path(id, ".paused")) {
+		return errors.New("only terminal changes_required may be reworked")
+	}
+	var previous Result
+	if e = readJSON(k.path(id, ".review"), &previous); e != nil || !terminalRework(previous) {
+		return errors.New("rework requires two completed changes_required rounds")
+	}
+	permit := filepath.Join(k.hist(id), "rework-approval.json")
+	if exists(permit) {
+		return errors.New("operator rework round already used or authorized")
+	}
+	if e = verifyCompleted(k.hist(id), previous); e != nil {
+		return e
+	}
+	for _, phase := range []string{"execute", "review"} {
+		if exists(filepath.Join(k.hist(id), fmt.Sprintf("%s-%d.json", phase, automaticRounds))) {
+			return errors.New("additional round checkpoint already exists")
+		}
+	}
+	actual, e := k.changed(id)
+	if e != nil {
+		return e
+	}
+	if e = checkScope(previous.History[0].Report.Paths, actual); e != nil {
+		return e
+	}
+	approval := ReworkApproval{Round: automaticRounds, AuthorizedAt: time.Now().UTC().Format(time.RFC3339Nano), Previous: previous}
+	// Exclusive authorization; concurrent invocations cannot grant extra rounds.
+	f, e := os.OpenFile(permit, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if e != nil {
+		return e
+	}
+	e = json.NewEncoder(f).Encode(approval)
+	ce := f.Close()
+	if e != nil {
+		return e
+	}
+	if ce != nil {
+		return ce
+	}
+	_ = os.Remove(k.path(id, ".phase"))
+	return os.Remove(k.path(id, ".review"))
+}
+
+func (k Kit) visibleState(id string) string {
+	state := k.state(id)
+	if state == "REVIEW" {
+		var r Result
+		if e := readJSON(k.path(id, ".review"), &r); e != nil {
+			return "REVIEW:UNKNOWN"
+		}
+		switch r.Status {
+		case "approved":
+			return "LOCAL REVIEW"
+		case "changes_required":
+			return "CHANGES REQUIRED"
+		case "planned":
+			return "PLAN READY"
+		default:
+			return "REVIEW:UNKNOWN"
+		}
+	}
+	return state
+}
+
+func (k Kit) currentResult(id string) (Result, bool) {
+	var r Result
+	if k.state(id) == "REVIEW" {
+		e := readJSON(k.path(id, ".review"), &r)
+		return r, e == nil
+	}
+	if k.state(id) == "PAUSED" {
+		e := readJSON(filepath.Join(k.hist(id), "status.json"), &r)
+		return r, e == nil
+	}
+	return r, false
+}
+
+func (k Kit) outstandingGates(id string) []string {
+	var gates []string
+	for n := 0; n < maximumRounds; n++ {
+		for _, phase := range []string{"execute", "review"} {
+			var r Report
+			if readJSON(filepath.Join(k.hist(id), fmt.Sprintf("%s-%d.json", phase, n)), &r) == nil && validate(phase, r) == nil {
+				gates = mergeGates(gates, r.ReleaseGates)
+			}
+		}
+	}
+	if r, ok := k.currentResult(id); ok {
+		gates = mergeGates(gates, r.ReleaseGates)
+	}
+	return gates
+}

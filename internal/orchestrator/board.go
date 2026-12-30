@@ -36,7 +36,7 @@ func (k Kit) board(interactive bool) error {
 				continue
 			}
 			p, _ := os.ReadFile(k.path(id, ".phase"))
-			fmt.Printf("%-16s %-10s %-10s %-12s %s\n", id, k.state(id), clean(string(p)), t.Track, clean(t.Title))
+			fmt.Printf("%-16s %-17s %-10s %-12s gates:%d %s\n", id, k.visibleState(id), clean(string(p)), t.Track, len(k.outstandingGates(id)), clean(t.Title))
 		}
 		return nil
 	}
@@ -97,7 +97,7 @@ func (k Kit) board(interactive bool) error {
 			if n == selected {
 				prefix = ">"
 			}
-			fmt.Printf("%s %-16s %-10s %-8s %-12s %s\n", prefix, id, k.state(id), clean(string(p)), t.Track, clean(t.Title))
+			fmt.Printf("%s %-16s %-17s %-8s %-12s gates:%d %s\n", prefix, id, k.visibleState(id), clean(string(p)), t.Track, len(k.outstandingGates(id)), clean(t.Title))
 		}
 		if len(ids) == 0 {
 			fmt.Println("No tasks.")
@@ -113,10 +113,10 @@ func (k Kit) board(interactive bool) error {
 				if badge != "" {
 					fmt.Printf("  < %s >", badge)
 				}
-				for n := 0; n < 2; n++ {
+				for n := 0; n < maximumRounds; n++ {
 					var r Report
 					if readJSON(filepath.Join(k.hist(id), fmt.Sprintf("%s-%d.json", phase, n)), &r) == nil {
-						fmt.Printf("  [%d:%s]", n, clean(r.Status))
+						fmt.Printf("  [%d:%s]", n+1, clean(r.Status))
 					}
 				}
 				fmt.Println()
@@ -127,6 +127,15 @@ func (k Kit) board(interactive bool) error {
 				if len(r.History) > 0 {
 					fmt.Println(clean(r.History[len(r.History)-1].Report.Summary))
 				}
+			}
+			if exists(filepath.Join(k.hist(id), "rework-approval.json")) {
+				fmt.Println("Operator authorized round 3 (final bounded round).")
+			}
+			if result, ok := k.currentResult(id); ok && result.Status == "approved" {
+				fmt.Println("LOCAL REVIEW ONLY — no release approval.")
+			}
+			for _, gate := range k.outstandingGates(id) {
+				fmt.Println("UNVERIFIED RELEASE GATE:", clean(gate))
 			}
 			fmt.Printf("\n%s\n", clean(t.Description))
 		}

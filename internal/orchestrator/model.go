@@ -14,12 +14,13 @@ type Task struct {
 	Mode        string           `json:"mode"`
 }
 type Report struct {
-	Status   string   `json:"status"`
-	Summary  string   `json:"summary"`
-	Steps    []string `json:"steps,omitempty"`
-	Checks   []string `json:"checks,omitempty"`
-	Paths    []string `json:"paths,omitempty"`
-	Findings []string `json:"findings,omitempty"`
+	Status       string   `json:"status"`
+	Summary      string   `json:"summary"`
+	Steps        []string `json:"steps,omitempty"`
+	Checks       []string `json:"checks,omitempty"`
+	Paths        []string `json:"paths,omitempty"`
+	Findings     []string `json:"findings,omitempty"`
+	ReleaseGates []string `json:"release_gates,omitempty"`
 }
 type Entry struct {
 	Phase     string `json:"phase"`
@@ -27,9 +28,19 @@ type Entry struct {
 	Report    Report `json:"report"`
 }
 type Result struct {
-	Status  string  `json:"status"`
-	History []Entry `json:"history"`
-	Summary string  `json:"summary,omitempty"`
+	Status       string   `json:"status"`
+	History      []Entry  `json:"history"`
+	Summary      string   `json:"summary,omitempty"`
+	ReleaseGates []string `json:"release_gates,omitempty"`
+}
+
+const automaticRounds = 2
+const maximumRounds = 3
+
+type ReworkApproval struct {
+	Round        int    `json:"round"`
+	AuthorizedAt string `json:"authorized_at"`
+	Previous     Result `json:"previous"`
 }
 
 var idRE = regexp.MustCompile("^LAB-[0-9a-f]{12}$")

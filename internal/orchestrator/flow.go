@@ -3,7 +3,10 @@ package orchestrator
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -15,11 +18,8 @@ func validate(phase string, r Report) error {
 	if strings.TrimSpace(r.Summary) == "" || len(r.Summary) > 8000 {
 		return errors.New("missing or oversized summary")
 	}
-	if r.Status == "blocked" {
-		return nil
-	}
 	allowed := map[string][]string{"plan": {"ready"}, "execute": {"candidate"}, "review": {"approved", "changes_required"}}
-	ok := false
+	ok := r.Status == "blocked" && slices.Contains(phases, phase)
 	for _, s := range allowed[phase] {
 		if s == r.Status {
 			ok = true
@@ -28,7 +28,7 @@ func validate(phase string, r Report) error {
 	if !ok {
 		return fmt.Errorf("invalid %s status", phase)
 	}
-	for _, xs := range [][]string{r.Steps, r.Checks, r.Paths, r.Findings} {
+	for _, xs := range [][]string{r.Steps, r.Checks, r.Paths, r.Findings, r.ReleaseGates} {
 		if len(xs) > 20 {
 			return errors.New("report contains too many items")
 		}
@@ -37,6 +37,12 @@ func validate(phase string, r Report) error {
 				return errors.New("invalid report item")
 			}
 		}
+	}
+	if phase == "plan" && len(r.ReleaseGates) != 0 {
+		return errors.New("release gates belong to execution or review reports")
+	}
+	if r.Status == "blocked" {
+		return nil
 	}
 	if phase == "plan" {
 		if len(r.Steps) == 0 || len(r.Checks) == 0 || len(r.Paths) == 0 {
@@ -71,17 +77,89 @@ func checkScope(planned, actual []string) error {
 	}
 	return nil
 }
+func mergeGates(existing, incoming []string) []string {
+	for _, gate := range incoming {
+		gate = strings.TrimSpace(gate)
+		if !slices.Contains(existing, gate) {
+			existing = append(existing, gate)
+		}
+	}
+	return existing
+}
+
+func roundLimit(history string) (int, error) {
+	var permit ReworkApproval
+	e := readJSON(filepath.Join(history, "rework-approval.json"), &permit)
+	if os.IsNotExist(e) {
+		return automaticRounds, nil
+	}
+	if e != nil || permit.Round != automaticRounds || permit.AuthorizedAt == "" || !terminalRework(permit.Previous) {
+		return 0, errors.New("invalid operator rework checkpoint")
+	}
+	if e = verifyCompleted(history, permit.Previous); e != nil {
+		return 0, e
+	}
+	return maximumRounds, nil
+}
+
+func verifyCompleted(history string, previous Result) error {
+	for _, entry := range previous.History {
+		var persisted Report
+		if e := readJSON(filepath.Join(history, fmt.Sprintf("%s-%d.json", entry.Phase, entry.Iteration)), &persisted); e != nil || !reflect.DeepEqual(persisted, entry.Report) {
+			return errors.New("completed checkpoint missing or changed")
+		}
+	}
+	return nil
+}
+
+func terminalRework(r Result) bool {
+	if r.Status != "changes_required" || len(r.History) != 1+2*automaticRounds {
+		return false
+	}
+	for i, entry := range r.History {
+		expected, round, status := "plan", 0, "ready"
+		if i > 0 {
+			round = (i - 1) / 2
+			if i%2 == 1 {
+				expected, status = "execute", "candidate"
+			} else {
+				expected, status = "review", "changes_required"
+			}
+		}
+		if entry.Phase != expected || entry.Iteration != round || entry.Report.Status != status || validate(expected, entry.Report) != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func flow(history string, planOnly bool, runner func(string, int, []Entry) (Report, error), scope func([]string) error) (Result, error) {
 	result := Result{}
+	limit, e := roundLimit(history)
+	if e != nil {
+		return result, e
+	}
 	call := func(phase string, n int) (Report, error) {
 		path := filepath.Join(history, fmt.Sprintf("%s-%d.json", phase, n))
 		var r Report
-		if readJSON(path, &r) != nil || r.Status == "blocked" {
+		readErr := readJSON(path, &r)
+		if readErr != nil && !os.IsNotExist(readErr) {
+			return r, fmt.Errorf("invalid checkpoint %s: %w", filepath.Base(path), readErr)
+		}
+		if readErr == nil {
+			if e := validate(phase, r); e != nil {
+				return r, e
+			}
+			result.ReleaseGates = mergeGates(result.ReleaseGates, r.ReleaseGates)
+		}
+		if os.IsNotExist(readErr) || r.Status == "blocked" {
+			oldGates := r.ReleaseGates
 			var e error
 			r, e = runner(phase, n, result.History)
 			if e != nil {
 				return r, e
 			}
+			r.ReleaseGates = mergeGates(oldGates, r.ReleaseGates)
 			if e = validate(phase, r); e != nil {
 				return r, e
 			}
@@ -92,6 +170,7 @@ func flow(history string, planOnly bool, runner func(string, int, []Entry) (Repo
 			return r, e
 		}
 		result.History = append(result.History, Entry{phase, n, r})
+		result.ReleaseGates = mergeGates(result.ReleaseGates, r.ReleaseGates)
 		return r, nil
 	}
 	p, e := call("plan", 0)
@@ -106,7 +185,12 @@ func flow(history string, planOnly bool, runner func(string, int, []Entry) (Repo
 		result.Status = "planned"
 		return result, nil
 	}
-	for n := 0; n < 2; n++ {
+	for n := 0; n < limit; n++ {
+		if n > 0 {
+			if e = scope(p.Paths); e != nil {
+				return result, e
+			}
+		}
 		r, e := call("execute", n)
 		if e != nil {
 			return result, e
