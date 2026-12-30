@@ -1,0 +1,149 @@
+package orchestrator
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime/debug"
+)
+
+const usage = "Symphony Local Orchestrator - an isolated local agent workflow\n" +
+	"\nUsage: orchestrator <command> [arguments]\n" +
+	"\nTasks:\n" +
+	"  add <repo> <description> [base-ref]   Queue plan, execution, and review\n" +
+	"  plan <repo> <description> [base-ref]  Queue a read-only plan\n" +
+	"  execute <id>                         Promote a completed plan\n" +
+	"  pause|resume <id>                    Pause or resume a task\n" +
+	"  show|diff <id>                       Inspect an isolated task\n" +
+	"\nQueue:\n" +
+	"  list                                 List tasks\n" +
+	"  board                                Open interactive terminal board\n" +
+	"  start|stop                           Start or stop local worker\n" +
+	"  doctor                               Check configured repositories and tools\n" +
+	"  --help                               Print this help\n" +
+	"  --version                            Print build version\n"
+
+func version() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		return info.Main.Version
+	}
+	return "(devel)"
+}
+
+// Run dispatches a command. Help and version do not require local configuration.
+func Run(args []string) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		fmt.Print(usage)
+		return nil
+	}
+	if args[0] == "--version" || args[0] == "version" {
+		fmt.Println("orchestrator", version())
+		return nil
+	}
+	k, e := loadKit()
+	if e != nil {
+		return e
+	}
+	return run(k, args)
+}
+
+func run(k Kit, a []string) error {
+	if len(a) == 0 {
+		return errors.New("usage: orchestrator add|plan <repo> <task> [base], list, board, show|diff|pause|resume|execute <id>, start, stop, doctor")
+	}
+	switch a[0] {
+	case "add", "plan":
+		if len(a) < 3 || len(a) > 4 {
+			return errors.New("add|plan <repo> <description> [base-ref]")
+		}
+		ref := "HEAD"
+		if len(a) == 4 {
+			ref = a[3]
+		}
+		mode := "auto"
+		if a[0] == "plan" {
+			mode = "plan"
+		}
+		id, e := k.enqueue(a[1], a[2], ref, mode)
+		if e != nil {
+			return e
+		}
+		fmt.Println(id, "queued")
+		return k.start()
+	case "start":
+		return k.start()
+	case "stop":
+		return os.WriteFile(filepath.Join(k.Data, "STOP"), nil, 0600)
+	case "worker":
+		return k.worker()
+	case "prepare":
+		cwd, e := os.Getwd()
+		if e != nil {
+			return e
+		}
+		id := filepath.Base(cwd)
+		if cwd != k.work(id) {
+			return errors.New("outside task workspace")
+		}
+		return k.prepare(id)
+	case "app-server":
+		return k.appServer()
+	case "list":
+		return k.board(false)
+	case "board":
+		return k.board(true)
+	case "doctor":
+		for track := range k.Config.Repositories {
+			p, e := k.repo(track)
+			if e != nil {
+				return e
+			}
+			fmt.Println(track, p)
+		}
+		for _, cmd := range []string{"git", k.Config.Mise, k.Config.Codex} {
+			if _, e := exec.LookPath(cmd); e != nil {
+				return e
+			}
+		}
+		if !exists(filepath.Join(k.Root, "upstream/elixir/bin/symphony")) {
+			return errors.New("bootstrap Symphony with setup.sh")
+		}
+		fmt.Println("Configured local prerequisites present.")
+		return nil
+	}
+	if len(a) != 2 {
+		return errors.New("expected task id")
+	}
+	id := a[1]
+	t, e := k.task(id)
+	if e != nil {
+		return e
+	}
+	switch a[0] {
+	case "pause":
+		return k.pause(id)
+	case "resume":
+		if e = k.resume(id); e != nil {
+			return e
+		}
+		return k.start()
+	case "execute":
+		if e = k.promote(id); e != nil {
+			return e
+		}
+		return k.start()
+	case "diff":
+		return k.diff(id)
+	case "show":
+		fmt.Printf("%s %s\n%s\nBase: %s (%s)\nWorkspace: %s\n", id, k.state(id), t.Description, t.Base, t.Ref, k.work(id))
+		for _, p := range []string{k.path(id, ".review"), filepath.Join(k.hist(id), "status.json")} {
+			if b, e := os.ReadFile(p); e == nil {
+				fmt.Println(string(b))
+			}
+		}
+		return nil
+	}
+	return errors.New("unknown command")
+}

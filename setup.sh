@@ -19,6 +19,6 @@ if line not in s:
 PY
 (cd upstream/elixir; mise trust; mise install; mise exec -- mix local.hex --force; mise exec -- mix local.rebar --force; mise exec -- mix setup; mise exec -- mix build)
 mkdir -p bin
-go build -o bin/orchestrator .
+go build -o bin/orchestrator ./cmd/orchestrator
 test -e config.json || cp config.example.json config.json
 echo "Edit config.json, then bin/orchestrator doctor."
