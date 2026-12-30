@@ -24,7 +24,7 @@ func (k Kit) start() error {
 		return e
 	}
 	c := exec.Command(self, "worker")
-	c.Env = append(os.Environ(), "ORCHESTRATOR_ROOT="+k.Root, "ORCHESTRATOR_DATA="+k.Data)
+	c.Env = append(os.Environ(), "ORCHESTRATOR_ROOT="+k.Root, "ORCHESTRATOR_DATA="+k.Data, "ORCHESTRA_INSTANCE="+k.Instance)
 	c.Stdout = f
 	c.Stderr = f
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -44,7 +44,7 @@ func (k Kit) workflow(inbox, phase string) (string, error) {
 		sandbox = "workspace-write"
 	}
 	prompts := map[string]string{
-		"plan":    "Architect: READ ONLY. Return JSON {\\\"status\\\":\\\"ready\\\",\\\"summary\\\":\\\"bounded scope\\\",\\\"steps\\\":[\\\"step\\\"],\\\"checks\\\":[\\\"acceptance check\\\"],\\\"paths\\\":[\\\"src/file.ext\\\"]}. Directory prefixes must end in /. For requested profile auto, add complexity (quick, standard, or deep) and complexity_reason with concrete evidence of scope, dependencies or local risk. Quick = narrow existing behavior and direct verification; standard = multiple interacting files or dependencies; deep = evidence of architectural, security, migration or cross-cutting risk. Choose the lowest justified profile; do not replan or escalate based on length/style of the request. Respect explicit profiles. If blocked, report why. Do not edit.",
+		"plan":    "Architect: READ ONLY. Return JSON {\\\"status\\\":\\\"ready\\\",\\\"summary\\\":\\\"bounded scope\\\",\\\"steps\\\":[\\\"step\\\"],\\\"checks\\\":[\\\"acceptance check\\\"],\\\"paths\\\":[\\\"src/file.ext\\\"]}. Directory prefixes must end in /. Optional release_gates list potential unverified external/release conditions; they are not passed checks and do not invalidate a locally feasible plan. Keep essential local acceptance checks in checks. For requested profile auto, add complexity (quick, standard, or deep) and complexity_reason with concrete evidence of scope, dependencies or local risk. Quick = narrow existing behavior and direct verification; standard = multiple interacting files or dependencies; deep = evidence of architectural, security, migration or cross-cutting risk. Choose the lowest justified profile; do not replan or escalate based on length/style of the request. Respect explicit profiles. If blocked, report why. Do not edit.",
 		"execute": "Executor: follow the frozen plan; edit only expected paths; run safe local checks; inspect the actual diff. On rework address ONLY the latest review findings within the original planned scope; do not restart architecture or implement unrelated improvements. JSON {\\\"status\\\":\\\"candidate\\\",\\\"summary\\\":\\\"actual changes and limitations\\\",\\\"checks\\\":[\\\"command and actual result\\\"]}. Separate real local test results in checks from unrun/external release conditions in optional release_gates (array of strings); never claim a gate passed or access external systems to satisfy one. A coherent locally reviewed candidate may have release gates. If essential local verification cannot be completed, or scope must expand, return blocked.",
 		"review":  "Independent reviewer: READ ONLY. Review actual diff (git diff BASE, git ls-files --others --exclude-standard, and read those untracked files). Validate scope and actual local evidence; preserve outstanding release_gates (optional array of unverified conditions) from earlier reports, adding new external/unrun release checks if applicable. Do not treat release gates as passed. Return JSON {\\\"status\\\":\\\"approved\\\",\\\"summary\\\":\\\"review conclusion\\\",\\\"findings\\\":[]} or changes_required with actionable findings. Use changes_required for actionable local defects within planned scope, and blocked if essential local evidence is missing. Outstanding release gates alone do not prevent approval of a locally sound candidate. Approval means HUMAN LOCAL review only, not release readiness or delivery. If shared memory configured, save only verified approved handoff, explicitly noting unresolved gates.",
 	}
@@ -213,7 +213,7 @@ func (k Kit) runPhase(id, phase string, n int, prior []Entry) (report Report, ru
 	defer log.Close()
 	c := exec.Command(k.Config.Mise, "exec", "--", "./bin/symphony", "--i-understand-that-this-will-be-running-without-the-usual-guardrails", "--logs-root", filepath.Join(work, "logs"), settings)
 	c.Dir = filepath.Join(k.Root, "upstream/elixir")
-	c.Env = append(os.Environ(), "ORCHESTRATOR_ROOT="+k.Root, "ORCHESTRATOR_DATA="+k.Data, "ORCH_PHASE="+phase)
+	c.Env = append(os.Environ(), "ORCHESTRATOR_ROOT="+k.Root, "ORCHESTRATOR_DATA="+k.Data, "ORCHESTRA_INSTANCE="+k.Instance, "ORCH_PHASE="+phase)
 	c.Stdout = log
 	c.Stderr = log
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

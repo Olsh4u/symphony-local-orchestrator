@@ -20,9 +20,10 @@ type Config struct {
 	Vault        string            `json:"vault"`
 }
 type Kit struct {
-	Root   string
-	Data   string
-	Config Config
+	Root     string
+	Data     string
+	Config   Config
+	Instance string
 }
 
 func loadKit() (Kit, error) {
@@ -65,6 +66,12 @@ func loadKit() (Kit, error) {
 	if e = readJSON(filepath.Join(root, "config.json"), &k.Config); e != nil {
 		return k, fmt.Errorf("load config.json: %w (run setup.sh or set ORCHESTRATOR_ROOT to your installation)", e)
 	}
+	return initializeKit(k)
+}
+
+func initializeKit(k Kit) (Kit, error) {
+	var e error
+
 	if k.Config.Codex == "" {
 		k.Config.Codex = "codex"
 	}

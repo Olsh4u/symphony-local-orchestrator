@@ -13,8 +13,12 @@ import (
 	"github.com/Olsh4u/symphony-local-orchestrator/internal/vault"
 )
 
-const usage = "Symphony Local Orchestrator - an isolated local agent workflow\n" +
-	"\nUsage: orchestrator <command> [arguments]\n" +
+const usage = "Orchestra - a local agent workflow over Symphony\n" +
+	"\nUsage: orch [--instance <name>] <command> [arguments]\n" +
+	"       orch <name> <command> [arguments]\n" +
+	"\nInstances:\n" +
+	"  instances list                       List registered instance names and paths\n" +
+	"  instances add <name> <root> [data]   Register an existing configured installation\n" +
 	"\nTasks:\n" +
 	"  add <repo> <description> [base-ref] [--profile auto|quick|standard|deep] [--title <name>]   Queue plan, execution, and review\n" +
 	"  plan <repo> <description> [base-ref] [--profile auto|quick|standard|deep] [--title <name>]  Queue a read-only plan\n" +
@@ -39,15 +43,56 @@ func version() string {
 
 // Run dispatches a command. Help and version do not require local configuration.
 func Run(args []string) error {
+	name, args, e := splitInstance(args)
+	if e != nil {
+		return e
+	}
+	explicit := name != ""
+	if len(args) > 0 && args[0] == "instances" {
+		if explicit {
+			return errors.New("instances management is global; omit --instance")
+		}
+		return manageInstances(args[1:])
+	}
+	if name == "" && !(len(args) > 0 && args[0] == "vault-mcp") {
+		name = os.Getenv("ORCHESTRA_INSTANCE")
+	}
+	var owned Instance
+	var config Config
+	if name != "" {
+		path, e := registryPath()
+		if e != nil {
+			return e
+		}
+		owned, config, e = registeredInstance(path, name)
+		if e != nil {
+			return e
+		}
+		if !explicit {
+			// Detached workers inherit the exact selected paths and name. If
+			// the registration changed in between, do not silently switch.
+			for _, pair := range [][2]string{{os.Getenv("ORCHESTRATOR_ROOT"), owned.Root}, {os.Getenv("ORCHESTRATOR_DATA"), owned.Data}} {
+				if pair[0] != "" {
+					p, e := canonicalDir(pair[0], true)
+					if e != nil || p != pair[1] {
+						return errors.New("inherited instance path no longer matches registration")
+					}
+				}
+			}
+		}
+	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
 		fmt.Print(usage)
 		return nil
 	}
 	if args[0] == "--version" || args[0] == "version" {
-		fmt.Println("orchestrator", version())
+		fmt.Println("orch", version())
 		return nil
 	}
 	if args[0] == "vault-mcp" {
+		if explicit {
+			return errors.New("vault-mcp receives an explicit vault root from its scoped role")
+		}
 		// This process is launched by Codex over stdio and must not load the
 		// task queue or print normal CLI output.
 		if len(args) < 2 || len(args) > 4 {
@@ -74,7 +119,12 @@ func Run(args []string) error {
 		defer v.Close()
 		return v.Serve(os.Stdin, os.Stdout)
 	}
-	k, e := loadKit()
+	var k Kit
+	if name != "" {
+		k, e = initializeKit(Kit{Root: owned.Root, Data: owned.Data, Config: config, Instance: name})
+	} else {
+		k, e = loadKit()
+	}
 	if e != nil {
 		return e
 	}
@@ -127,6 +177,9 @@ func run(k Kit, a []string) error {
 	case "board":
 		return k.board(true)
 	case "doctor":
+		if k.Instance != "" {
+			fmt.Println("Instance:", k.Instance)
+		}
 		for track := range k.Config.Repositories {
 			p, e := k.repo(track)
 			if e != nil {

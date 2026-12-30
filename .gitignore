@@ -5,3 +5,6 @@
 /data/
 __pycache__/
 /vault-tracks.json
+
+/instances.json
+/instances.json.lock

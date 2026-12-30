@@ -10,6 +10,7 @@ cp upstream-adapter/local.ex upstream/elixir/lib/symphony_elixir/tracker/local.e
 ./patch-tracker.sh upstream/elixir/lib/symphony_elixir/tracker.ex
 (cd upstream/elixir; mise trust; mise install; mise exec -- mix local.hex --force; mise exec -- mix local.rebar --force; mise exec -- mix setup; mise exec -- mix build)
 mkdir -p bin
+go build -o bin/orch ./cmd/orch
 go build -o bin/orchestrator ./cmd/orchestrator
 test -e config.json || cp config.example.json config.json
-echo "Edit config.json, then bin/orchestrator doctor."
+echo "Edit config.json, then bin/orch doctor."

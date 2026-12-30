@@ -10,6 +10,7 @@ import (
 var statusFilters = []string{"All", "Active", "Review", "Done", "Paused"}
 
 type boardFilter struct {
+	Instance string
 	status   int
 	Query    string
 	Editing  bool
@@ -77,6 +78,9 @@ func (f boardFilter) apply(tasks []boardTask) []boardTask {
 }
 func (f boardFilter) summary(visible, total, width int) string {
 	s := fmt.Sprintf("Filter: %s  |  %d/%d sessions", statusFilters[f.status], visible, total)
+	if f.Instance != "" {
+		s = "@" + f.Instance + "  |  " + s
+	}
 	query := clean(f.Query)
 	if query == "" && !f.Editing {
 		return s
@@ -90,6 +94,9 @@ func (f boardFilter) summary(visible, total, width int) string {
 	room := width - displayWidth(prefix) - len(suffix)
 	if room < 8 {
 		prefix = fmt.Sprintf("%s %d/%d /", statusFilters[f.status], visible, total)
+		if f.Instance != "" {
+			prefix = "@" + f.Instance + " " + prefix
+		}
 		room = width - displayWidth(prefix) - len(suffix)
 	}
 	if displayWidth(query) > room && room > 3 {

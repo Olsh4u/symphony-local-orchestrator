@@ -1,6 +1,6 @@
-# Symphony Local Orchestrator
+# Orchestra
 
-A minimal personal agent workflow over OpenAI Symphony, for macOS and Linux. One Go executable provides the task queue, separate plan/executor/review roles, isolated Git worktrees, and a read-only interactive terminal board. Symphony itself remains the pinned upstream Elixir runtime. No server or database is added by this wrapper.
+Orchestra (`orch`) is a minimal personal agent workflow over OpenAI Symphony, for macOS and Linux. One Go executable provides the task queue, separate plan/executor/review roles, isolated Git worktrees, and a read-only interactive terminal board. Symphony itself remains the pinned upstream Elixir runtime. No server or database is added by this wrapper.
 
 ## Quick start
 
@@ -16,50 +16,72 @@ cd symphony-local-orchestrator
 
 1. The script clones Symphony v0.0.3 at commit `1c0fb6c8e8ef9031a2c861e62af5f9e66cee39cb`, installs the supplied disk-backed local tracker adapter, builds Symphony, builds the Go executable, and copies the sample configuration if needed.
 2. Edit the ignored `config.json`. Set absolute, canonical paths to local Git repository roots. Set the actual available role model names and efforts (inspect your account's catalog using `codex debug models`). Choose a phase timeout between 60 and 10800 seconds.
-3. Run `bin/orchestrator doctor` to check the local installation. For a command reference, run `bin/orchestrator --help` (this also works without config).
+3. Run `bin/orch doctor` to check the local installation. For a command reference, run `bin/orch --help` (this also works without config).
 
 You can install the command separately using Go's module tooling:
 
 ```sh
-go install github.com/Olsh4u/symphony-local-orchestrator/cmd/orchestrator@latest
+go install github.com/Olsh4u/symphony-local-orchestrator/cmd/orch@latest
 export ORCHESTRATOR_ROOT="/absolute/path/to/symphony-local-orchestrator"
-orchestrator --version
+orch --version
 ```
 
-The Go binary alone does not include the Symphony runtime or policy files; keep the bootstrapped checkout and local config. Released versions can be pinned by replacing `@latest` with a release tag.
+The legacy `orchestrator` command and `ORCHESTRATOR_ROOT` / `ORCHESTRATOR_DATA` remain supported; setup builds both command names. The repository and Go module retain their existing names. The Go binary alone does not include the Symphony runtime or policy files; keep the bootstrapped checkout and local config. Released versions can be pinned by replacing `@latest` with a release tag.
 
 Optional memory: set `vault` in the local config to an authorized Markdown directory. Copy `vault-tracks.example.json` to the ignored `vault-tracks.json` and adjust track→canonical note mappings. The built-in Go MCP bridge permits only visible Markdown paths, has no network/shell, and supports search, read, context, and new handoffs. Memory is disabled by default; enable only for data you are authorized to send to Codex. Local orchestration does not make Codex inference local or prevent model-provider access.
 
 ### Upgrading from the initial wrapper
 
-Go 1.25+ is required for root-contained filesystem access used by the new vault server. Rebuild with `go build -o bin/orchestrator ./cmd/orchestrator` (or rerun setup). The configuration, vault track mapping, queue JSON, and handoff file formats are unchanged; no data migration is needed. Wait until your own worker is idle, stop it before replacing its binary, then restart when ready. The new binary starts its own `vault-mcp` subprocess instead of invoking an external interpreter. Old handoffs remain readable; read pagination offsets refer to redacted Unicode text.
+Go 1.25+ is required for root-contained filesystem access used by the new vault server. Rebuild with `go build -o bin/orch ./cmd/orch` (or rerun setup). The configuration, vault track mapping, queue JSON, and handoff file formats are unchanged; no data migration is needed. Wait until your own worker is idle, stop it before replacing its binary, then restart when ready. The new binary starts its own `vault-mcp` subprocess instead of invoking an external interpreter. Old handoffs remain readable; read pagination offsets refer to redacted Unicode text.
 
 The vault bridge accepts only visible, regular Markdown files beneath the configured root, excludes symlinks, and limits individual notes to 8 MiB. Open-root containment and append-only handoff publication are filesystem-enforced. The plan/execute roles cannot invoke the writer; review is the only role given that capability. Redaction recognizes obvious credential labels, not every possible secret. Do not authorize sensitive material you cannot share.
+
+## Named project instances
+
+Each named instance has an independent configured installation root, task-data directory, configured repository roots (including Git common metadata), and optional Vault. Register existing configured roots explicitly:
+
+```sh
+orch instances add demo /absolute/path/to/demo-orchestra
+orch instances add side /absolute/path/to/side-orchestra /absolute/path/to/side-state
+orch instances list
+orch --instance demo doctor
+orch demo add demo "Verify the local contract" --title "Contract check"
+orch demo list
+orch side board
+```
+
+The second data path is optional; the default is the installation's own `data/`. A registered name is lowercase letters/digits plus hyphen/underscore, at most 32 characters, and cannot shadow a command. The shorthand `orch <name> <command>` works only for an unambiguous public command. An unknown explicit name is an error, not a fallback to another installation. `instances list` lists only registry metadata, not queues, contexts, or task results across instances.
+
+For a new independent installation directory, start with the public `AGENTS.md` and `config.example.json` (copy to `config.json`), edit absolute repository paths/model settings, and optionally copy `vault-tracks.example.json` to `vault-tracks.json` alongside the authorized Vault configuration. You may link the already built pinned public `upstream/` runtime from an existing bootstrapped installation rather than rebuild it. Register only after the configured repositories exist. Registration creates neither repositories nor task data and never downloads, fetches, pushes, or deletes anything.
+
+The local owner-only registry is stored in the OS user config directory under `Orchestra/instances.json` (override with `ORCHESTRA_REGISTRY` for testing). Registry writes are atomic and its file permissions are 0600. Installation/data boundaries, configured repositories, Git common metadata and Vault paths are canonicalized, including symlink aliases and conservative macOS case-folding; overlapping paths across names are rejected. Repository/Vault ownership is frozen at registration; changes to those paths are rejected until deliberately reconfigured, rather than risking cross-instance access. Model/effort/time configuration can be edited without changing ownership. Stop active workers before changing local configuration.
+
+An unqualified command remains the legacy local installation selected by `ORCHESTRATOR_ROOT` / `ORCHESTRATOR_DATA` (or the bootstrapped directory); it never aggregates named projects. A named command uses its registered root/data even if legacy environment variables are set. Detached workers and app-server roles inherit and verify the selected identity and paths. The board identifies the chosen name. These are distinct local configuration/state boundaries, **not an OS sandbox**: the executable, pinned runtime and Codex authentication can be shared, and model inference is still external. Keep the registry and all instance configs/state private.
 
 ## Daily use
 
 ```sh
-bin/orchestrator add demo "Implement the smallest change that fixes X" develop
-bin/orchestrator add demo "Investigate a risky migration" develop --profile deep
-bin/orchestrator add demo "Verify and fix the detailed settings contract without changing unrelated behavior" develop --title "Settings contract"
-bin/orchestrator plan demo "Design X without editing" develop
-bin/orchestrator list
-bin/orchestrator board
-bin/orchestrator show LAB-000000000000
-bin/orchestrator diff LAB-000000000000
-bin/orchestrator execute LAB-000000000000  # promote a completed plan-only task
-bin/orchestrator rework LAB-000000000000   # authorize one final extra round after changes_required
-bin/orchestrator pause LAB-000000000000
-bin/orchestrator resume LAB-000000000000
-bin/orchestrator stop
-bin/orchestrator start
+bin/orch add demo "Implement the smallest change that fixes X" develop
+bin/orch add demo "Investigate a risky migration" develop --profile deep
+bin/orch add demo "Verify and fix the detailed settings contract without changing unrelated behavior" develop --title "Settings contract"
+bin/orch plan demo "Design X without editing" develop
+bin/orch list
+bin/orch board
+bin/orch show LAB-000000000000
+bin/orch diff LAB-000000000000
+bin/orch execute LAB-000000000000  # promote a completed plan-only task
+bin/orch rework LAB-000000000000   # authorize one final extra round after changes_required
+bin/orch pause LAB-000000000000
+bin/orch resume LAB-000000000000
+bin/orch stop
+bin/orch start
 ```
 
 Use optional `--title "Short name"` on `add` or `plan` to set the session label independently of the full task description (1–120 visible characters). Without it, the board derives a bounded first-line title, including for older task records. The full original description remains available via `show` and is still passed to the agents.
 
 Replace task IDs with those returned by `add` or `plan`. The base ref defaults to local HEAD; its commit is resolved and frozen at submission. No fetch or push is performed. Each role gets the same dedicated worktree, with the base and branch checked at every launch. Planning/review are read-only; execution is workspace-write. A validated plan identifies concrete paths or narrowly scoped directory prefixes ending in `/`. The worker compares planned scope with tracked and nonignored untracked changes. The default is two total execution/review rounds (one automatic rework). If both reviews require changes, the task ends as `CHANGES REQUIRED`. The operator may explicitly authorize exactly one further round with `rework <id>`; this archives the original terminal result in `history/<id>/rework-approval.json`, checks the frozen scope and completed reports, and resumes only round three. No fourth round is possible. Blockers pause the task, leaving the worktree in place. Resume a blocker only after addressing its cause; the worker never automatically converts an incomplete executor result into a candidate. The operator alone accepts and integrates work.
 
-A verified local candidate can still have unverified external or release-dependent conditions, such as a production smoke check. Executor/reviewer reports may include an optional `release_gates` array of strings, and the coordinator conservatively carries outstanding gates forward. Real local checks belong in `checks` with their observed results, never in implied release approvals. `LOCAL REVIEW` is a recommendation for human local review only: it never authorizes deployment, merging, or release. `show` and the board distinguish these unresolved conditions; the orchestrator never clears or runs them automatically. Essential unverified local behavior remains a blocker, not a release gate.
+A valid plan may identify potential unverified release conditions in optional release_gates; they carry forward without blocking a locally feasible plan or implying a check passed. A verified local candidate can still have unverified external or release-dependent conditions, such as a production smoke check. Executor/reviewer reports may include an optional `release_gates` array of strings, and the coordinator conservatively carries outstanding gates forward. Real local checks belong in `checks` with their observed results, never in implied release approvals. `LOCAL REVIEW` is a recommendation for human local review only: it never authorizes deployment, merging, or release. `show` and the board distinguish these unresolved conditions; the orchestrator never clears or runs them automatically. Essential unverified local behavior remains a blocker, not a release gate.
 
 ### Evidence-first verification
 
@@ -118,7 +140,7 @@ The internal package is deliberately cohesive: these files separate responsibili
 
 ## Design constraints
 
-- One worker per data directory; run separate local instances/data roots only when genuinely independent. Use `ORCHESTRATOR_ROOT` and `ORCHESTRATOR_DATA` to choose the installation and state directory; configure repository roots separately. The same Go binary can be reused.
+- One worker per data directory. Named instances select separate registered root/data and repository/Vault ownership; legacy commands can choose one installation through `ORCHESTRATOR_ROOT` and `ORCHESTRATOR_DATA`. The same Go binary and pinned runtime can be reused.
 - No automatic commits, fetches, pushes, merges, tags, deployment, cleanup, or deletion of worktrees. Worktree branches are `local-agent/<task-id>`; accepting a review does not deliver changes.
 - No hidden dependency on an existing checkout or personal vault. The upstream runtime is fetched at the pinned release by bootstrap.
 - The Go wrapper is intentionally dependency-free. The wrapper and optional Markdown MCP server are implemented in Go with the standard library; only the upstream Symphony runtime is Elixir.
@@ -134,8 +156,8 @@ Use public GitHub Issues exclusively for generic improvements to this standalone
 go test -v ./...
 go vet ./...
 mkdir -p bin
-go build -o bin/orchestrator ./cmd/orchestrator
-bin/orchestrator --help
+go build -o bin/orch ./cmd/orch
+bin/orch --help
 ```
 
 The tests use disposable local Git repositories, scripted role reports, and a temporary Markdown directory. They do not invoke live Codex or use personal/work code. To validate your own account's model and Symphony configuration, start on a disposable nonconfidential repo under your control, run a plan-only task, inspect reports, then promote it.

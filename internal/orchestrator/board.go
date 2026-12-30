@@ -135,7 +135,7 @@ func colorBoard(screen string) string {
 	}
 	// Only fixed status words; the plain renderer has already stripped controls.
 	return strings.NewReplacer(
-		"SYMPHONY / SESSIONS", "\x1b[1mSYMPHONY / SESSIONS\x1b[0m",
+		"ORCHESTRA / SESSIONS", "\x1b[1mORCHESTRA / SESSIONS\x1b[0m",
 		"ACTIVE ROLE", "\x1b[1;36mACTIVE ROLE\x1b[0m",
 		"SESSION ACTIVITY", "\x1b[1mSESSION ACTIVITY\x1b[0m",
 		"OUTCOME", "\x1b[1mOUTCOME\x1b[0m",
@@ -231,7 +231,7 @@ func (k Kit) board(interactive bool) error {
 	selectedID, visibleID := "", ""
 	detailMode, sessionList := false, false
 	var decoder boardKeys
-	var filter boardFilter
+	filter := boardFilter{Instance: k.Instance}
 	previousScreen := ""
 	previousRows, previousCols := 0, 0
 	for {

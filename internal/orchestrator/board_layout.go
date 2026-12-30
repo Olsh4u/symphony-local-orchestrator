@@ -321,11 +321,11 @@ func padLine(line string, width int) string {
 }
 func renderBoard(tasks []boardTask, selected, offset, rows, cols int, d boardDetail, now time.Time, details, sessions bool, filter boardFilter, total int) (string, int) {
 	rows, cols = max(1, rows), max(1, cols)
-	header := "SYMPHONY / SESSIONS   / search  f filter  |  j/k or arrows: select  |  Tab/d: details  |  h/l: scroll  |  q: quit"
+	header := "ORCHESTRA / SESSIONS   / search  f filter  |  j/k or arrows: select  |  Tab/d: details  |  h/l: scroll  |  q: quit"
 	if cols < 96 {
-		header = "SYMPHONY  / search  f filter  j/k select  d info  s list  q"
+		header = "ORCHESTRA  / search  f filter  j/k select  d info  s list  q"
 		if sessions {
-			header = "SYMPHONY  / search  f filter  j/k select  Enter/s open  q"
+			header = "ORCHESTRA  / search  f filter  j/k select  Enter/s open  q"
 		}
 	}
 	if filter.Editing {
