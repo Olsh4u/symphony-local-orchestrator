@@ -36,6 +36,30 @@ Go 1.25+ is required for root-contained filesystem access used by the new vault 
 
 The vault bridge accepts only visible, regular Markdown files beneath the configured root, excludes symlinks, and limits individual notes to 8 MiB. Open-root containment and append-only handoff publication are filesystem-enforced. The plan/execute roles cannot invoke the writer; review is the only role given that capability. Redaction recognizes obvious credential labels, not every possible secret. Do not authorize sensitive material you cannot share.
 
+## CLI release archives
+
+Use Go 1.25 or later. Run the packager from the repository root with an explicit version.
+
+```sh
+go run ./cmd/package-orch -version v1.2.3 -out /tmp/orch-release-v1.2.3
+```
+
+Use the same source, Go toolchain, and build settings to reproduce the archives. The output has four `orch_<version>_<os>_<arch>.tar.gz` archives for macOS (`darwin`) and Linux, each on `amd64` and `arm64`, with a sorted `SHA256SUMS` manifest. Each archive contains the pure Go `bin/orch`, `README.md`, `LICENSE`, and `NOTICE`.
+
+Verify the checksums and extract the archive for your platform. This example uses Apple Silicon.
+
+```sh
+cd /tmp/orch-release-v1.2.3
+shasum -a 256 -c SHA256SUMS
+prefix="/tmp/Orchestra CLI"
+mkdir -p "$prefix"
+tar -xzf orch_v1.2.3_darwin_arm64.tar.gz -C "$prefix"
+"$prefix/bin/orch" --version
+"$prefix/bin/orch" --help
+```
+
+On Linux, `sha256sum -c SHA256SUMS` also verifies the archives. Help and version work in a clean prefix, and extraction preserves an existing `config.json`. Commands that operate on an installation use a bootstrapped checkout with its own configuration and the separately pinned Symphony runtime. Use `./setup.sh` as described in the quick start, and set `ORCHESTRATOR_ROOT` to that checkout when running the CLI from a separate prefix.
+
 ## Named project instances
 
 Each named instance has an independent configured installation root, task-data directory, configured repository roots (including Git common metadata), and optional Vault. Register existing configured roots explicitly:
