@@ -1,0 +1,7 @@
+/.local/
+/config.json
+/upstream/
+/bin/
+/data/
+__pycache__/
+/vault-tracks.json

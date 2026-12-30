@@ -1,0 +1,57 @@
+# Symphony Local Orchestrator
+
+A minimal personal agent workflow over OpenAI Symphony, for macOS and Linux. One Go executable provides the task queue, separate plan/executor/review roles, isolated Git worktrees, and a read-only interactive terminal board. Symphony itself remains the pinned upstream Elixir runtime. No server or database is added by this wrapper.
+
+## Bootstrap
+
+Requirements: Go 1.23+, Git, Python 3, mise, and an authorized Codex CLI on PATH.
+
+1. Run `./setup.sh`. The script clones Symphony v0.0.3 at commit `1c0fb6c8e8ef9031a2c861e62af5f9e66cee39cb`, installs the supplied disk-backed local tracker adapter, builds Symphony, builds the Go executable, and copies the sample configuration if needed.
+2. Edit the ignored `config.json`. Set absolute, canonical paths to local Git repository roots. Set the actual available role model names and efforts (inspect your account's catalog using `codex debug models`). Choose a phase timeout between 60 and 10800 seconds.
+3. Run `bin/orchestrator doctor`.
+
+Optional memory: set `vault` in the local config to an authorized Markdown directory. Copy `vault-tracks.example.json` to the ignored `vault-tracks.json` and adjust track→canonical note mappings. The small Python MCP bridge permits only visible Markdown paths, has no network/shell, and supports search, read, context, and new handoffs. Memory is disabled by default; enable only for data you are authorized to send to Codex. Local orchestration does not make Codex inference local or prevent model-provider access.
+
+## Daily use
+
+```sh
+bin/orchestrator add demo "Implement the smallest change that fixes X" develop
+bin/orchestrator plan demo "Design X without editing" develop
+bin/orchestrator list
+bin/orchestrator board
+bin/orchestrator show LAB-000000000000
+bin/orchestrator diff LAB-000000000000
+bin/orchestrator execute LAB-000000000000  # promote a completed plan-only task
+bin/orchestrator pause LAB-000000000000
+bin/orchestrator resume LAB-000000000000
+bin/orchestrator stop
+bin/orchestrator start
+```
+
+Replace task IDs with those returned by `add` or `plan`. The base ref defaults to local HEAD; its commit is resolved and frozen at submission. No fetch or push is performed. Each role gets the same dedicated worktree, with the base and branch checked at every launch. Planning/review are read-only; execution is workspace-write. A validated plan identifies concrete paths or narrowly scoped directory prefixes ending in `/`. The worker compares planned scope with tracked and nonignored untracked changes. One rework is permitted. Blockers pause the task, leaving all evidence and worktrees in place. The operator alone accepts and integrates work.
+
+The board refreshes every second; use j/k to select, q to exit. It displays real queue state and phase reports (not a pretend progress percentage). Logs and full reports live under ignored `data/history/`. No token/cost telemetry estimator is included.
+
+`AGENTS.md` is a shared policy automatically injected with the target root AGENTS.md frozen at the submitted commit. Keep project-specific guidance (stack, commands, paths, rules) in the repository's own AGENTS.md. The model receives these instructions, but they are not a substitute for operating-system isolation and a trustworthy local workspace. Do not submit repositories under an NDA unless approved for model processing. Disallow risky external connectors in the Codex profile used for these runs. Never rely on prompt text alone to prevent network or credential access.
+
+## Design constraints
+
+- One worker per data directory; run separate local instances/data roots only when genuinely independent. Use `ORCHESTRATOR_ROOT` and `ORCHESTRATOR_DATA` to choose the installation and state directory; configure repository roots separately. The same Go binary can be reused.
+- No automatic commits, fetches, pushes, merges, tags, deployment, cleanup, or deletion of worktrees. Worktree branches are `local-agent/<task-id>`; accepting a review does not deliver changes.
+- No hidden dependency on an existing checkout or personal vault. The upstream runtime is fetched at the pinned release by bootstrap.
+- The Go wrapper is intentionally dependency-free. The optional Python bridge is transitional and can be replaced without changing the local queue format.
+- The local adapter derives from the Symphony project and is supplied with upstream Apache-2.0 LICENSE/NOTICE.
+
+## Public project development
+
+Use public GitHub Issues exclusively for generic improvements to this standalone library. Keep real task descriptions, project paths, internal code, local state, model logs, vault content, and credentials out of commits, issues, screenshots, and public troubleshooting. There is deliberately no GitHub adapter or real-queue synchronization. Only publish sanitized, synthetic reproductions.
+
+## Checks
+
+```sh
+go test -v ./...
+python3 -m unittest -v test_vault.py
+go build -o bin/orchestrator .
+```
+
+The tests use disposable local Git repositories, scripted role reports, and a temporary Markdown directory. They do not invoke live Codex or use personal/work code. To validate your own account's model and Symphony configuration, start on a disposable nonconfidential repo under your control, run a plan-only task, inspect reports, then promote it.

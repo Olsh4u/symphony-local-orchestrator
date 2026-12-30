@@ -1,0 +1,14 @@
+{
+  "repositories": {
+    "demo": "/absolute/path/to/your/local/git/repository"
+  },
+  "models": {
+    "plan": {"model": "SET_AVAILABLE_MODEL", "effort": "high"},
+    "execute": {"model": "SET_AVAILABLE_MODEL", "effort": "high"},
+    "review": {"model": "SET_AVAILABLE_MODEL", "effort": "high"}
+  },
+  "phase_timeout_seconds": 1200,
+  "codex": "codex",
+  "mise": "mise",
+  "vault": ""
+}
