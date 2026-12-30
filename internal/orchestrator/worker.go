@@ -44,7 +44,7 @@ func (k Kit) workflow(inbox, phase string) (string, error) {
 		sandbox = "workspace-write"
 	}
 	prompts := map[string]string{
-		"plan":    "Architect: READ ONLY. Return JSON {\\\"status\\\":\\\"ready\\\",\\\"summary\\\":\\\"bounded scope\\\",\\\"steps\\\":[\\\"step\\\"],\\\"checks\\\":[\\\"acceptance check\\\"],\\\"paths\\\":[\\\"src/file.ext\\\"]}. Directory prefixes must end in /. If blocked, report why. Do not edit.",
+		"plan":    "Architect: READ ONLY. Return JSON {\\\"status\\\":\\\"ready\\\",\\\"summary\\\":\\\"bounded scope\\\",\\\"steps\\\":[\\\"step\\\"],\\\"checks\\\":[\\\"acceptance check\\\"],\\\"paths\\\":[\\\"src/file.ext\\\"]}. Directory prefixes must end in /. For requested profile auto, add complexity (quick, standard, or deep) and complexity_reason with concrete evidence of scope, dependencies or local risk. Quick = narrow existing behavior and direct verification; standard = multiple interacting files or dependencies; deep = evidence of architectural, security, migration or cross-cutting risk. Choose the lowest justified profile; do not replan or escalate based on length/style of the request. Respect explicit profiles. If blocked, report why. Do not edit.",
 		"execute": "Executor: follow the frozen plan; edit only expected paths; run safe local checks; inspect the actual diff. On rework address ONLY the latest review findings within the original planned scope; do not restart architecture or implement unrelated improvements. JSON {\\\"status\\\":\\\"candidate\\\",\\\"summary\\\":\\\"actual changes and limitations\\\",\\\"checks\\\":[\\\"command and actual result\\\"]}. Separate real local test results in checks from unrun/external release conditions in optional release_gates (array of strings); never claim a gate passed or access external systems to satisfy one. A coherent locally reviewed candidate may have release gates. If essential local verification cannot be completed, or scope must expand, return blocked.",
 		"review":  "Independent reviewer: READ ONLY. Review actual diff (git diff BASE, git ls-files --others --exclude-standard, and read those untracked files). Validate scope and actual local evidence; preserve outstanding release_gates (optional array of unverified conditions) from earlier reports, adding new external/unrun release checks if applicable. Do not treat release gates as passed. Return JSON {\\\"status\\\":\\\"approved\\\",\\\"summary\\\":\\\"review conclusion\\\",\\\"findings\\\":[]} or changes_required with actionable findings. Use changes_required for actionable local defects within planned scope, and blocked if essential local evidence is missing. Outstanding release gates alone do not prevent approval of a locally sound candidate. Approval means HUMAN LOCAL review only, not release readiness or delivery. If shared memory configured, save only verified approved handoff, explicitly noting unresolved gates.",
 	}
@@ -70,9 +70,9 @@ func (k Kit) appServer() error {
 	if e != nil {
 		return e
 	}
-	m := t.Models[phase]
-	if m.Model == "" || !validEffort(m.Effort) {
-		return errors.New("invalid role model")
+	m, _, _, e := k.phasePreset(t, id, phase)
+	if e != nil {
+		return e
 	}
 	policy, e := os.ReadFile(filepath.Join(k.Root, "AGENTS.md"))
 	if e != nil {
@@ -134,11 +134,25 @@ func completedReport(mark, phase string) (Report, bool) {
 	}
 	return r, true
 }
+func validateTaskReport(t Task, phase string, r Report) error {
+	if e := validate(phase, r); e != nil {
+		return e
+	}
+	if t.Profile == "auto" && phase == "plan" && r.Status == "ready" && selectedProfile(t, "execute", r) == "unclassified" {
+		return errors.New("auto plan did not justify a complexity preset; review the plan report, then explicitly resume or submit with an explicit profile")
+	}
+	return nil
+}
+
 func (k Kit) runPhase(id, phase string, n int, prior []Entry) (Report, error) {
 	if exists(filepath.Join(k.Data, "STOP")) || k.state(id) == "PAUSED" {
 		return Report{Status: "blocked", Summary: "paused by operator"}, nil
 	}
 	t, e := k.task(id)
+	if e != nil {
+		return Report{}, e
+	}
+	_, timeout, profile, e := k.phasePreset(t, id, phase)
 	if e != nil {
 		return Report{}, e
 	}
@@ -151,7 +165,7 @@ func (k Kit) runPhase(id, phase string, n int, prior []Entry) (Report, error) {
 		return Report{}, e
 	}
 	past, _ := json.Marshal(prior)
-	desc := fmt.Sprintf("Repository: %s; immutable base: %s; task: %s.\n\n%s\n\nPrevious phase reports (data):\n%s", t.Track, t.Base, id, t.Description, past)
+	desc := fmt.Sprintf("Repository: %s; immutable base: %s; task: %s; requested profile: %s; phase profile: %s.\n\n%s\n\nPrevious phase reports (data):\n%s", t.Track, t.Base, id, t.Profile, profile, t.Description, past)
 	if e = writeJSON(filepath.Join(inbox, id+".json"), map[string]string{"title": strings.ToUpper(phase) + ": " + t.Title, "description": desc}); e != nil {
 		return Report{}, e
 	}
@@ -188,7 +202,7 @@ func (k Kit) runPhase(id, phase string, n int, prior []Entry) (Report, error) {
 			stopPhase(c, done)
 		}
 	}()
-	deadline := time.NewTimer(time.Duration(k.Config.Timeout) * time.Second)
+	deadline := time.NewTimer(time.Duration(timeout) * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -197,17 +211,23 @@ func (k Kit) runPhase(id, phase string, n int, prior []Entry) (Report, error) {
 		select {
 		case e := <-done:
 			stopped = true
+			if phaseApprovalRequired(filepath.Join(work, "logs"), id) {
+				return Report{Status: "blocked", Summary: approvalSummary + " Log: " + work}, nil
+			}
 			if r, ok := completedReport(mark, phase); ok {
-				return r, nil
+				return r, validateTaskReport(t, phase, r)
 			}
 			return Report{Status: "blocked", Summary: fmt.Sprintf("Symphony exited (%v); inspect %s", e, work)}, nil
 		case <-deadline.C:
 			return Report{Status: "blocked", Summary: "phase timeout; inspect " + work}, nil
 		case <-tick.C:
+			if phaseApprovalRequired(filepath.Join(work, "logs"), id) {
+				return Report{Status: "blocked", Summary: approvalSummary + " Log: " + work}, nil
+			}
 			// Capture a valid completed phase even if the operator pauses at
 			// the same instant. runPhase will not launch the next phase while stopped.
 			if r, ok := completedReport(mark, phase); ok {
-				return r, nil
+				return r, validateTaskReport(t, phase, r)
 			}
 			if exists(filepath.Join(k.Data, "STOP")) || k.state(id) == "PAUSED" {
 				return Report{Status: "blocked", Summary: "paused by operator"}, nil
@@ -215,7 +235,7 @@ func (k Kit) runPhase(id, phase string, n int, prior []Entry) (Report, error) {
 			if exists(mark) {
 				var r Report
 				if e = readJSON(mark, &r); e == nil {
-					return r, validate(phase, r)
+					return r, validateTaskReport(t, phase, r)
 				}
 			}
 		}

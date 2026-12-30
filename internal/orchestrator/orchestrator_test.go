@@ -72,7 +72,7 @@ func TestGitIsolation(t *testing.T) {
 		models[p] = Model{"test", "high"}
 	}
 	k := Kit{Root: root, Data: filepath.Join(root, "data"), Config: Config{Repositories: map[string]string{"demo": repo}, Models: models}}
-	id, e := k.enqueue("demo", "test changes", "HEAD", "auto")
+	id, e := k.enqueue("demo", "test changes", "HEAD", "auto", "auto")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -149,7 +149,7 @@ for arg; do workflow="$arg"; done
 inbox="$(dirname "$workflow")/tasks"
 for task in "$inbox"/LAB-*.json; do mark="${task%.json}.review"; id="$(basename "${task%.json}")"; done
 case "$ORCH_PHASE" in
-plan) printf '%s' '{"status":"ready","summary":"Plan","steps":["Edit file"],"checks":["Check file"],"paths":["a.txt","new.txt"]}' > "$mark";;
+plan) printf '%s' '{"status":"ready","summary":"Plan","steps":["Edit file"],"checks":["Check file"],"paths":["a.txt","new.txt"],"complexity":"quick","complexity_reason":"Two fixture text files and direct verification"}' > "$mark";;
 execute) printf 'changed' > "$ORCHESTRATOR_DATA/workspaces/$id/a.txt"; printf 'new' > "$ORCHESTRATOR_DATA/workspaces/$id/new.txt"; printf '%s' '{"status":"candidate","summary":"Candidate","checks":["Synthetic check"]}' > "$mark";;
 review) printf '%s' '{"status":"approved","summary":"Synthetic review","findings":[]}' > "$mark";;
 esac
@@ -163,7 +163,7 @@ while true; do sleep 1; done
 		models[p] = Model{"test", "high"}
 	}
 	k := Kit{Root: root, Data: filepath.Join(root, "data"), Config: Config{Repositories: map[string]string{"demo": repo}, Models: models, Mise: fake, Timeout: 60}}
-	id, e := k.enqueue("demo", "synthetic task", "HEAD", "auto")
+	id, e := k.enqueue("demo", "synthetic task", "HEAD", "auto", "auto")
 	if e != nil {
 		t.Fatal(e)
 	}

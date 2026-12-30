@@ -12,15 +12,19 @@ type Task struct {
 	Ref         string           `json:"ref"`
 	Models      map[string]Model `json:"models"`
 	Mode        string           `json:"mode"`
+	Profile     string           `json:"profile,omitempty"`
+	Timeout     int              `json:"phase_timeout_seconds,omitempty"`
 }
 type Report struct {
-	Status       string   `json:"status"`
-	Summary      string   `json:"summary"`
-	Steps        []string `json:"steps,omitempty"`
-	Checks       []string `json:"checks,omitempty"`
-	Paths        []string `json:"paths,omitempty"`
-	Findings     []string `json:"findings,omitempty"`
-	ReleaseGates []string `json:"release_gates,omitempty"`
+	Status           string   `json:"status"`
+	Summary          string   `json:"summary"`
+	Steps            []string `json:"steps,omitempty"`
+	Checks           []string `json:"checks,omitempty"`
+	Paths            []string `json:"paths,omitempty"`
+	Findings         []string `json:"findings,omitempty"`
+	ReleaseGates     []string `json:"release_gates,omitempty"`
+	Complexity       string   `json:"complexity,omitempty"`
+	ComplexityReason string   `json:"complexity_reason,omitempty"`
 }
 type Entry struct {
 	Phase     string `json:"phase"`
