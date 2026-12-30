@@ -46,6 +46,9 @@ func validate(phase string, r Report) error {
 	if phase == "plan" && len(r.ReleaseGates) != 0 {
 		return errors.New("release gates belong to execution or review reports")
 	}
+	if e := validEvidence(phase, r, false); e != nil {
+		return e
+	}
 	if r.Status == "blocked" {
 		return nil
 	}
@@ -139,6 +142,10 @@ func terminalRework(r Result) bool {
 }
 
 func flow(history string, planOnly bool, runner func(string, int, []Entry) (Report, error), scope func([]string) error) (Result, error) {
+	return flowWithPolicy(history, planOnly, runner, scope, nil)
+}
+
+func flowWithPolicy(history string, planOnly bool, runner func(string, int, []Entry) (Report, error), scope func([]string) error, policy func(string, Report, []Entry) error) (Result, error) {
 	result := Result{}
 	limit, e := roundLimit(history)
 	if e != nil {
@@ -155,6 +162,11 @@ func flow(history string, planOnly bool, runner func(string, int, []Entry) (Repo
 			if e := validate(phase, r); e != nil {
 				return r, e
 			}
+			if policy != nil {
+				if e := policy(phase, r, result.History); e != nil {
+					return r, e
+				}
+			}
 			result.ReleaseGates = mergeGates(result.ReleaseGates, r.ReleaseGates)
 		}
 		if os.IsNotExist(readErr) || r.Status == "blocked" {
@@ -167,6 +179,11 @@ func flow(history string, planOnly bool, runner func(string, int, []Entry) (Repo
 			r.ReleaseGates = mergeGates(oldGates, r.ReleaseGates)
 			if e = validate(phase, r); e != nil {
 				return r, e
+			}
+			if policy != nil {
+				if e = policy(phase, r, result.History); e != nil {
+					return r, e
+				}
 			}
 			if e = writeJSON(path, r); e != nil {
 				return r, e

@@ -140,9 +140,9 @@ for arg; do workflow="$arg"; done
 inbox="$(dirname "$workflow")/tasks"
 for task in "$inbox"/LAB-*.json; do mark="${task%.json}.review"; id="$(basename "${task%.json}")"; done
 case "$ORCH_PHASE" in
-plan) printf '%s' '{"status":"ready","summary":"Plan","steps":["Edit file"],"checks":["Check file"],"paths":["a.txt","new.txt"],"complexity":"quick","complexity_reason":"Two fixture text files and direct verification"}' > "$mark";;
-execute) printf 'changed' > "$ORCHESTRATOR_DATA/workspaces/$id/a.txt"; printf 'new' > "$ORCHESTRATOR_DATA/workspaces/$id/new.txt"; printf '%s' '{"status":"candidate","summary":"Candidate","checks":["Synthetic check"]}' > "$mark";;
-review) printf '%s' '{"status":"approved","summary":"Synthetic review","findings":[]}' > "$mark";;
+plan) test "$(cat "$ORCHESTRATOR_DATA/workspaces/$id/a.txt")" = base || exit 1; printf '%s' '{"status":"ready","summary":"Plan","steps":["Edit file"],"checks":["Check file"],"paths":["a.txt","new.txt"],"complexity":"quick","complexity_reason":"Two fixture text files and direct verification","evidence":{"kind":"other","contract":"Synthetic fixture changes only","before":{"command":"cat a.txt","outcome":"pass","result":"base"}}}' > "$mark";;
+execute) printf 'changed' > "$ORCHESTRATOR_DATA/workspaces/$id/a.txt"; printf 'new' > "$ORCHESTRATOR_DATA/workspaces/$id/new.txt"; grep -Fx changed "$ORCHESTRATOR_DATA/workspaces/$id/a.txt" >/dev/null || exit 1; printf '%s' '{"status":"candidate","summary":"Candidate","checks":["Synthetic check"],"evidence":{"kind":"other","contract":"Synthetic fixture changes only","after":{"command":"grep changed a.txt","outcome":"pass","result":"changed"}}}' > "$mark";;
+review) git -C "$ORCHESTRATOR_DATA/workspaces/$id" diff --check || exit 1; printf '%s' '{"status":"approved","summary":"Synthetic review","findings":[],"evidence":{"kind":"other","contract":"Synthetic fixture changes only","after":{"command":"git diff --check","outcome":"pass","result":"no whitespace errors"},"review":"Actual diff matches synthetic scope"}}' > "$mark";;
 esac
 while true; do sleep 1; done
 `

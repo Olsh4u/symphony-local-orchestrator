@@ -121,7 +121,7 @@ func (k Kit) enqueue(track, desc, ref, mode, profile string) (string, error) {
 	if timeout == 0 {
 		timeout = 1200
 	}
-	t := Task{Title: title, Description: desc, Track: track, Base: base, Ref: ref, Models: k.Config.Models, Mode: mode, Profile: profile, Timeout: timeout}
+	t := Task{Title: title, Description: desc, Track: track, Base: base, Ref: ref, Models: k.Config.Models, Mode: mode, Profile: profile, Timeout: timeout, EvidencePolicy: evidencePolicyVersion}
 	return id, writeJSON(k.path(id, ".json"), t)
 }
 func validEffort(s string) bool { return s == "low" || s == "medium" || s == "high" || s == "xhigh" }
