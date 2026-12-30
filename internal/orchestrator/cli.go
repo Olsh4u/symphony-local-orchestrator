@@ -34,7 +34,12 @@ const usage = "Orchestra - a local agent workflow over Symphony\n" +
 	"  --help                               Print this help\n" +
 	"  --version                            Print build version\n"
 
+var releaseVersion string // Set by the release packager at link time.
+
 func version() string {
+	if releaseVersion != "" {
+		return releaseVersion
+	}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		return info.Main.Version
 	}
