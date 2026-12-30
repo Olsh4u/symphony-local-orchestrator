@@ -24,7 +24,7 @@ func (k Kit) start() error {
 		return e
 	}
 	c := exec.Command(self, "worker")
-	c.Env = append(os.Environ(), "ORCHESTRATOR_ROOT="+k.Root, "ORCHESTRATOR_DATA="+k.Data)
+	c.Env = append(os.Environ(), "ORCHESTRATOR_ROOT="+k.Root, "ORCHESTRATOR_DATA="+k.Data, "ORCHESTRA_INSTANCE="+k.Instance)
 	c.Stdout = f
 	c.Stderr = f
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -213,7 +213,7 @@ func (k Kit) runPhase(id, phase string, n int, prior []Entry) (report Report, ru
 	defer log.Close()
 	c := exec.Command(k.Config.Mise, "exec", "--", "./bin/symphony", "--i-understand-that-this-will-be-running-without-the-usual-guardrails", "--logs-root", filepath.Join(work, "logs"), settings)
 	c.Dir = filepath.Join(k.Root, "upstream/elixir")
-	c.Env = append(os.Environ(), "ORCHESTRATOR_ROOT="+k.Root, "ORCHESTRATOR_DATA="+k.Data, "ORCH_PHASE="+phase)
+	c.Env = append(os.Environ(), "ORCHESTRATOR_ROOT="+k.Root, "ORCHESTRATOR_DATA="+k.Data, "ORCHESTRA_INSTANCE="+k.Instance, "ORCH_PHASE="+phase)
 	c.Stdout = log
 	c.Stderr = log
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
