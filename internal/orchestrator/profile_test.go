@@ -80,13 +80,13 @@ func TestProfileSubmission(t *testing.T) {
 	}{
 		{nil, "HEAD", "auto"}, {[]string{"develop"}, "develop", "auto"}, {[]string{"develop", "--profile", "quick"}, "develop", "quick"}, {[]string{"--profile=deep", "main"}, "main", "deep"},
 	} {
-		b, p, e := parseSubmission(tc.args)
+		b, p, _, e := parseSubmission(tc.args)
 		if e != nil || b != tc.base || p != tc.profile {
 			t.Fatal(tc, b, p, e)
 		}
 	}
 	for _, args := range [][]string{{"--profile"}, {"--profile", "unknown"}, {"--profile=quick", "--profile=deep"}, {"main", "other"}} {
-		if _, _, e := parseSubmission(args); e == nil {
+		if _, _, _, e := parseSubmission(args); e == nil {
 			t.Fatal("invalid arguments accepted", args)
 		}
 	}

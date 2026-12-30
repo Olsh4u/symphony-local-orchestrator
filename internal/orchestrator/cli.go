@@ -16,8 +16,8 @@ import (
 const usage = "Symphony Local Orchestrator - an isolated local agent workflow\n" +
 	"\nUsage: orchestrator <command> [arguments]\n" +
 	"\nTasks:\n" +
-	"  add <repo> <description> [base-ref] [--profile auto|quick|standard|deep]   Queue plan, execution, and review\n" +
-	"  plan <repo> <description> [base-ref] [--profile auto|quick|standard|deep]  Queue a read-only plan\n" +
+	"  add <repo> <description> [base-ref] [--profile auto|quick|standard|deep] [--title <name>]   Queue plan, execution, and review\n" +
+	"  plan <repo> <description> [base-ref] [--profile auto|quick|standard|deep] [--title <name>]  Queue a read-only plan\n" +
 	"  execute <id>                         Promote a completed plan\n" +
 	"  rework <id>                          Authorize one extra round after changes_required\n" +
 	"  pause|resume <id>                    Pause or resume a task\n" +
@@ -88,9 +88,9 @@ func run(k Kit, a []string) error {
 	switch a[0] {
 	case "add", "plan":
 		if len(a) < 3 {
-			return errors.New("add|plan <repo> <description> [base-ref] [--profile auto|quick|standard|deep]")
+			return errors.New("add|plan <repo> <description> [base-ref] [--profile auto|quick|standard|deep] [--title <name>]")
 		}
-		ref, profile, e := parseSubmission(a[3:])
+		ref, profile, title, e := parseSubmission(a[3:])
 		if e != nil {
 			return e
 		}
@@ -98,7 +98,7 @@ func run(k Kit, a []string) error {
 		if a[0] == "plan" {
 			mode = "plan"
 		}
-		id, e := k.enqueue(a[1], a[2], ref, mode, profile)
+		id, e := k.enqueue(a[1], a[2], ref, mode, profile, title)
 		if e != nil {
 			return e
 		}
@@ -175,7 +175,7 @@ func run(k Kit, a []string) error {
 	case "diff":
 		return k.diff(id)
 	case "show":
-		fmt.Printf("%s %s\n%s\nBase: %s (%s)\nWorkspace: %s\n", id, k.visibleState(id), t.Description, t.Base, t.Ref, k.work(id))
+		fmt.Printf("%s %s\nTitle: %s\nDescription: %s\nBase: %s (%s)\nWorkspace: %s\n", id, k.visibleState(id), taskTitle(t), t.Description, t.Base, t.Ref, k.work(id))
 		fmt.Println("Profile:", k.profileLabel(id, t))
 		var plan Report
 		if readJSON(filepath.Join(k.hist(id), "plan-0.json"), &plan) == nil && plan.ComplexityReason != "" {

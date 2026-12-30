@@ -37,7 +37,7 @@ func reviewFixture(t *testing.T) (Kit, string) {
 		models[p] = Model{"test", "high"}
 	}
 	k := Kit{Root: root, Data: filepath.Join(root, "data"), Config: Config{Repositories: map[string]string{"demo": repo}, Models: models}}
-	id, e := k.enqueue("demo", "scope fixture", "HEAD", "auto", "auto")
+	id, e := k.enqueue("demo", "scope fixture", "HEAD", "auto", "auto", "")
 	if e != nil {
 		t.Fatal(e)
 	}

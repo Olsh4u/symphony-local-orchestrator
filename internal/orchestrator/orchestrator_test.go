@@ -72,7 +72,7 @@ func TestGitIsolation(t *testing.T) {
 		models[p] = Model{"test", "high"}
 	}
 	k := Kit{Root: root, Data: filepath.Join(root, "data"), Config: Config{Repositories: map[string]string{"demo": repo}, Models: models}}
-	id, e := k.enqueue("demo", "test changes", "HEAD", "auto", "auto")
+	id, e := k.enqueue("demo", "test changes", "HEAD", "auto", "auto", "")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -154,7 +154,7 @@ while true; do sleep 1; done
 		models[p] = Model{"test", "high"}
 	}
 	k := Kit{Root: root, Data: filepath.Join(root, "data"), Config: Config{Repositories: map[string]string{"demo": repo}, Models: models, Mise: fake, Timeout: 60}}
-	id, e := k.enqueue("demo", "synthetic task", "HEAD", "auto", "auto")
+	id, e := k.enqueue("demo", "synthetic task", "HEAD", "auto", "auto", "")
 	if e != nil {
 		t.Fatal(e)
 	}

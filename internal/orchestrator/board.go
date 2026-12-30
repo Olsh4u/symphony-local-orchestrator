@@ -86,7 +86,7 @@ func terminalSize() (int, int) {
 	return rows, cols
 }
 func boardRow(t boardTask) string {
-	return fmt.Sprintf("%s  %s  %s  %s  gates:%d  %s", t.ID, t.State, t.Task.Track, t.Profile, len(t.Gates), safeGate(t.Task.Title))
+	return fmt.Sprintf("%s  %s  %s  %s  gates:%d  %s", t.ID, t.State, t.Task.Track, t.Profile, len(t.Gates), safeGate(taskTitle(t.Task)))
 }
 
 type boardKeys struct{ escape int }
@@ -126,12 +126,24 @@ func colorBoard(screen string) string {
 	if _, disabled := os.LookupEnv("NO_COLOR"); disabled {
 		return screen
 	}
+	// Highlight only the selected session card, leaving the right pane neutral.
+	if strings.HasPrefix(screen, "> ") {
+		if i := strings.Index(screen, " | "); i >= 0 {
+			return "\x1b[1;36m" + screen[:i] + "\x1b[0m" + colorBoard(screen[i:])
+		}
+		return "\x1b[1;36m" + screen + "\x1b[0m"
+	}
 	// Only fixed status words; the plain renderer has already stripped controls.
 	return strings.NewReplacer(
 		"SYMPHONY / SESSIONS", "\x1b[1mSYMPHONY / SESSIONS\x1b[0m",
 		"ACTIVE ROLE", "\x1b[1;36mACTIVE ROLE\x1b[0m",
 		"SESSION ACTIVITY", "\x1b[1mSESSION ACTIVITY\x1b[0m",
 		"OUTCOME", "\x1b[1mOUTCOME\x1b[0m",
+		"Filter: ", "\x1b[1mFilter: \x1b[0m",
+		"  In progress |", "  \x1b[36mIn progress\x1b[0m |",
+		"  Paused |", "  \x1b[33mPaused\x1b[0m |",
+		"  Local review |", "  \x1b[32mLocal review\x1b[0m |",
+		"  Changes required |", "  \x1b[33mChanges required\x1b[0m |",
 		"[ACTIVE]", "[\x1b[36mACTIVE\x1b[0m]",
 		"[LOCAL OK]", "[\x1b[32mLOCAL OK\x1b[0m]",
 		"[BLOCKED]", "[\x1b[31mBLOCKED\x1b[0m]",
@@ -139,6 +151,30 @@ func colorBoard(screen string) string {
 		"[CHANGES]", "[\x1b[33mCHANGES\x1b[0m]",
 		"[ERROR]", "[\x1b[31mERROR\x1b[0m]",
 	).Replace(screen)
+}
+
+// One buffered frame only when content or dimensions change. Cursor positioning
+// avoids full-screen clears and erases stale suffixes/unused rows after resize.
+func boardFrame(previous, screen string, previousRows, previousCols, rows, cols int) string {
+	if previous == screen && previousRows == rows && previousCols == cols {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\x1b[H")
+	lines := strings.Split(screen, "\n")
+	for i, line := range lines {
+		if i > 0 {
+			fmt.Fprintf(&b, "\x1b[%d;1H", i+1)
+		}
+		b.WriteString(colorBoard(line))
+		if displayWidth(line) < cols {
+			b.WriteString("\x1b[K")
+		}
+	}
+	if len(lines) < rows {
+		fmt.Fprintf(&b, "\x1b[%d;1H\x1b[J", len(lines)+1)
+	}
+	return b.String()
 }
 func (k Kit) board(interactive bool) error {
 	list := func() error {
@@ -174,11 +210,11 @@ func (k Kit) board(interactive bool) error {
 		fmt.Print("\x1b[?25h\x1b[0m\n")
 	}()
 	fmt.Print("\x1b[?25l")
-	keys := make(chan byte, 1)
+	keys := make(chan rune, 1)
 	go func() {
 		r := bufio.NewReader(os.Stdin)
 		for {
-			a, e := r.ReadByte()
+			a, _, e := r.ReadRune()
 			if e != nil {
 				close(keys)
 				return
@@ -192,30 +228,49 @@ func (k Kit) board(interactive bool) error {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	selected, offset := 0, 0
-	selectedID := ""
+	selectedID, visibleID := "", ""
 	detailMode, sessionList := false, false
 	var decoder boardKeys
+	var filter boardFilter
+	previousScreen := ""
+	previousRows, previousCols := 0, 0
 	for {
-		tasks := orderedSessions(k.boardTasks())
-		var detail boardDetail
-		if len(tasks) > 0 {
-			selected = max(0, min(selected, len(tasks)-1))
-			for i, t := range tasks {
+		all := orderedSessions(k.boardTasks())
+		if selectedID != "" {
+			found := false
+			for _, t := range all {
 				if t.ID == selectedID {
-					selected = i
+					found = true
 					break
 				}
 			}
-			if selectedID != tasks[selected].ID {
+			if !found {
+				selectedID = ""
+			}
+		}
+		if selectedID == "" && len(all) > 0 {
+			selectedID = all[0].ID
+		}
+		tasks := filter.apply(all)
+		var detail boardDetail
+		selected = selectedIndex(tasks, selectedID)
+		if len(tasks) > 0 {
+			if visibleID != tasks[selected].ID {
 				offset = 0
-				selectedID = tasks[selected].ID
+				visibleID = tasks[selected].ID
 			}
 			detail = k.boardDetail(tasks[selected])
+		} else {
+			visibleID = ""
+			offset = 0
 		}
 		rows, cols := terminalSize()
-		var screen string
-		screen, offset = renderBoard(tasks, selected, offset, rows, cols, detail, time.Now(), detailMode, sessionList)
-		fmt.Print("\x1b[H\x1b[2J", colorBoard(screen))
+		screen, off := renderBoard(tasks, selected, offset, rows, cols, detail, time.Now(), detailMode, sessionList, filter, len(all))
+		offset = off
+		if frame := boardFrame(previousScreen, screen, previousRows, previousCols, rows, cols); frame != "" {
+			fmt.Print(frame)
+			previousScreen, previousRows, previousCols = screen, rows, cols
+		}
 		select {
 		case <-interrupt:
 			return nil
@@ -223,7 +278,17 @@ func (k Kit) board(interactive bool) error {
 			if !ok {
 				return nil
 			}
-			action := decoder.action(a)
+			if a == 3 {
+				return nil
+			}
+			if filter.Editing {
+				filter.edit(a)
+				continue
+			}
+			if a > 127 {
+				continue
+			}
+			action := decoder.action(byte(a))
 			switch action {
 			case 'q', 3:
 				return nil
@@ -242,6 +307,11 @@ func (k Kit) board(interactive bool) error {
 				}
 				selected = max(0, min(selected, len(tasks)-1))
 				selectedID = tasks[selected].ID
+				offset = 0
+			case '/':
+				filter.start()
+			case 'f':
+				filter.cycle()
 				offset = 0
 			case 'd', 9:
 				detailMode = !detailMode
