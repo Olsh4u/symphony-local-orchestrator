@@ -22,16 +22,25 @@ func clean(s string) string {
 	}, s)
 }
 
-// Use a conservative terminal width for non-ASCII characters. This avoids
-// wrapping even on narrow terminals without importing a Unicode-width library.
+// Approximate terminal cell widths for common text and wide CJK/emoji.
+// Combining marks occupy no cells; control/format characters were sanitized.
+func cellWidth(r rune) int {
+	if unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) {
+		return 0
+	}
+	if r >= 0x1100 && (r <= 0x115f || r == 0x2329 || r == 0x232a ||
+		(r >= 0x2e80 && r <= 0xa4cf && r != 0x303f) || (r >= 0xac00 && r <= 0xd7a3) ||
+		(r >= 0xf900 && r <= 0xfaff) || (r >= 0xfe10 && r <= 0xfe6f) ||
+		(r >= 0xff01 && r <= 0xff60) || (r >= 0xffe0 && r <= 0xffe6) ||
+		(r >= 0x1f300 && r <= 0x1faff) || (r >= 0x20000 && r <= 0x3fffd)) {
+		return 2
+	}
+	return 1
+}
 func displayWidth(s string) int {
 	n := 0
 	for _, r := range s {
-		if r < 128 {
-			n++
-		} else {
-			n += 2
-		}
+		n += cellWidth(r)
 	}
 	return n
 }
@@ -43,24 +52,20 @@ func clip(s string, width int) string {
 	if displayWidth(s) <= width {
 		return s
 	}
-	suffix := "..."
 	if width < 3 {
-		return suffix[:width]
+		return strings.Repeat(".", width)
 	}
 	var b strings.Builder
 	used := 0
 	for _, r := range s {
-		n := 1
-		if r >= 128 {
-			n = 2
-		}
+		n := cellWidth(r)
 		if used+n > width-3 {
 			break
 		}
 		b.WriteRune(r)
 		used += n
 	}
-	return b.String() + suffix
+	return b.String() + "..."
 }
 func terminalSize() (int, int) {
 	c := exec.Command("stty", "size")
@@ -82,157 +87,6 @@ func terminalSize() (int, int) {
 }
 func boardRow(t boardTask) string {
 	return fmt.Sprintf("%s  %s  %s  %s  gates:%d  %s", t.ID, t.State, t.Task.Track, t.Profile, len(t.Gates), safeGate(t.Task.Title))
-}
-func compactBoardRow(t boardTask, width int) string {
-	if width >= 76 {
-		return boardRow(t)
-	}
-	state := t.State
-	switch state {
-	case "LOCAL REVIEW":
-		state = "LOCAL"
-	case "CHANGES REQUIRED":
-		state = "CHANGES"
-	case "REVIEW:UNKNOWN":
-		state = "UNKNOWN"
-	}
-	return fmt.Sprintf("%s %s | %s", t.ID, state, safeGate(t.Task.Title))
-}
-func timeLabel(t time.Time) string {
-	if t.IsZero() {
-		return "--:--:--"
-	}
-	return t.Local().Format("01-02 15:04:05")
-}
-func stageTime(s boardStage, now time.Time) string {
-	if s.Started.IsZero() {
-		return "start/duration unavailable"
-	}
-	end := s.Finished
-	if end.IsZero() && s.Status == "ACTIVE" {
-		end = now
-	}
-	if end.IsZero() {
-		return "start " + timeLabel(s.Started) + "; end unknown"
-	}
-	elapsed := max(time.Duration(0), end.Sub(s.Started)).Round(time.Second)
-	return "start " + timeLabel(s.Started) + " / " + elapsed.String()
-}
-func graphLines(stages []boardStage, width int) []string {
-	var lines []string
-	line := ""
-	for _, s := range stages {
-		item := stageName(s.Phase, s.Round) + " [" + s.Status + "]"
-		if line == "" {
-			line = item
-			continue
-		}
-		if displayWidth(line+" -> "+item) > width {
-			lines = append(lines, line)
-			line = "-> " + item
-		} else {
-			line += " -> " + item
-		}
-	}
-	if line != "" {
-		lines = append(lines, line)
-	}
-	return lines
-}
-func safeGate(gate string) string {
-	lower := strings.ToLower(gate)
-	for _, marker := range []string{"password", "passwd", "authorization", "bearer", "api_key", "api key", "access_token", "secret", "ghp_", "sk-", "/users/", "/home/", "/private/", "http://", "https://"} {
-		if strings.Contains(lower, marker) {
-			return "[Sensitive details hidden; use show for the complete gate.]"
-		}
-	}
-	return clean(gate)
-}
-func detailLines(d boardDetail, now time.Time, width int) []string {
-	t := d.Task
-	lines := []string{
-		t.ID + " | " + t.State + " | " + t.Task.Track,
-		"Title: " + safeGate(t.Task.Title),
-		"Profile: " + t.Profile + " | gates: " + strconv.Itoa(len(t.Gates)) + " unverified",
-		"Last: " + timeLabel(d.LastActivity) + " | " + d.Event,
-	}
-	if d.BlockedReason != "" {
-		lines = append(lines, "Blocked: "+d.BlockedReason)
-	}
-	if t.State == "LOCAL REVIEW" {
-		lines = append(lines, "Local approval only; no release approval.")
-	}
-	if d.Manual {
-		lines = append(lines, "Round 3: operator-authorized final rework.")
-	}
-	lines = append(lines, "ROLES")
-	lines = append(lines, graphLines(d.Stages, width)...)
-	for _, s := range d.Stages {
-		lines = append(lines, stageName(s.Phase, s.Round)+" "+s.Status+" | "+stageTime(s, now))
-		if !s.Finished.IsZero() {
-			lines = append(lines, "  finished "+timeLabel(s.Finished))
-		}
-		if s.Model.Model != "" {
-			lines = append(lines, fmt.Sprintf("  %s / %s / max %ds", clean(s.Model.Model), clean(s.Model.Effort), s.Timeout))
-		}
-	}
-	if len(t.Gates) > 0 {
-		lines = append(lines, "UNVERIFIED RELEASE GATES")
-		for _, gate := range t.Gates {
-			lines = append(lines, "- "+safeGate(gate))
-		}
-	}
-	return lines
-}
-
-// Render a fixed-height viewport. Select remains visible as the queue grows;
-// detail scrolling is separate from task navigation.
-func renderBoard(tasks []boardTask, selected, offset, rows, cols int, detail boardDetail, now time.Time) (string, int) {
-	rows, cols = max(1, rows), max(1, cols)
-	header := "LOCAL ORCHESTRATOR  |  j/k or arrows: tasks  |  h/l: details  |  q: quit"
-	if cols < 75 {
-		header = "LOCAL  j/k: tasks  h/l: info  q: quit"
-	}
-	lines := []string{header}
-	if len(tasks) == 0 {
-		if rows > 1 {
-			lines = append(lines, "No tasks.")
-		}
-	} else {
-		selected = max(0, min(selected, len(tasks)-1))
-		listRows := min(len(tasks), max(1, min(5, rows/4)))
-		first := max(0, selected-listRows+1)
-		first = min(first, len(tasks)-listRows)
-		if rows > 2 {
-			lines = append(lines, fmt.Sprintf("TASKS %d/%d", selected+1, len(tasks)))
-		}
-		for i := first; i < first+listRows && len(lines) < rows; i++ {
-			prefix := "  "
-			if selected == i {
-				prefix = "> "
-			}
-			lines = append(lines, prefix+compactBoardRow(tasks[i], cols))
-		}
-		details := detailLines(detail, now, cols)
-		if rows > len(lines)+2 {
-			lines = append(lines, "")
-		}
-		room := max(0, rows-len(lines))
-		// Reserve a footer when there are more detail rows than will fit.
-		if len(details) > room && room > 1 {
-			room--
-		}
-		maxOffset := max(0, len(details)-room)
-		offset = max(0, min(offset, maxOffset))
-		lines = append(lines, details[offset:min(len(details), offset+room)]...)
-		if len(details) > room && len(lines) < rows {
-			lines = append(lines, fmt.Sprintf("Details %d-%d/%d  h/l scroll", offset+1, offset+room, len(details)))
-		}
-	}
-	for i, line := range lines {
-		lines[i] = clip(line, cols)
-	}
-	return strings.Join(lines[:min(rows, len(lines))], "\n"), offset
 }
 
 type boardKeys struct{ escape int }
@@ -263,6 +117,9 @@ func (k *boardKeys) action(b byte) byte {
 		k.escape = 1
 		return 0
 	}
+	if b == '\r' || b == '\n' {
+		return 's'
+	}
 	return b
 }
 func colorBoard(screen string) string {
@@ -271,6 +128,10 @@ func colorBoard(screen string) string {
 	}
 	// Only fixed status words; the plain renderer has already stripped controls.
 	return strings.NewReplacer(
+		"SYMPHONY / SESSIONS", "\x1b[1mSYMPHONY / SESSIONS\x1b[0m",
+		"ACTIVE ROLE", "\x1b[1;36mACTIVE ROLE\x1b[0m",
+		"SESSION ACTIVITY", "\x1b[1mSESSION ACTIVITY\x1b[0m",
+		"OUTCOME", "\x1b[1mOUTCOME\x1b[0m",
 		"[ACTIVE]", "[\x1b[36mACTIVE\x1b[0m]",
 		"[LOCAL OK]", "[\x1b[32mLOCAL OK\x1b[0m]",
 		"[BLOCKED]", "[\x1b[31mBLOCKED\x1b[0m]",
@@ -332,9 +193,10 @@ func (k Kit) board(interactive bool) error {
 	defer ticker.Stop()
 	selected, offset := 0, 0
 	selectedID := ""
+	detailMode, sessionList := false, false
 	var decoder boardKeys
 	for {
-		tasks := k.boardTasks()
+		tasks := orderedSessions(k.boardTasks())
 		var detail boardDetail
 		if len(tasks) > 0 {
 			selected = max(0, min(selected, len(tasks)-1))
@@ -352,7 +214,7 @@ func (k Kit) board(interactive bool) error {
 		}
 		rows, cols := terminalSize()
 		var screen string
-		screen, offset = renderBoard(tasks, selected, offset, rows, cols, detail, time.Now())
+		screen, offset = renderBoard(tasks, selected, offset, rows, cols, detail, time.Now(), detailMode, sessionList)
 		fmt.Print("\x1b[H\x1b[2J", colorBoard(screen))
 		select {
 		case <-interrupt:
@@ -381,6 +243,15 @@ func (k Kit) board(interactive bool) error {
 				selected = max(0, min(selected, len(tasks)-1))
 				selectedID = tasks[selected].ID
 				offset = 0
+			case 'd', 9:
+				detailMode = !detailMode
+				sessionList = false
+				offset = 0
+			case 's':
+				if cols < 96 || rows < 12 {
+					sessionList = !sessionList
+					offset = 0
+				}
 			case 'h', '[':
 				offset--
 			case 'l', ']':
