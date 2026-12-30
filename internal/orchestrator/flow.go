@@ -38,6 +38,11 @@ func validate(phase string, r Report) error {
 			}
 		}
 	}
+	if r.Complexity != "" || r.ComplexityReason != "" {
+		if phase != "plan" || r.Complexity == "auto" || !validProfile(r.Complexity) || strings.TrimSpace(r.ComplexityReason) == "" || len(r.ComplexityReason) > 2000 {
+			return errors.New("complexity selection requires a valid plan preset and concrete reason")
+		}
+	}
 	if phase == "plan" && len(r.ReleaseGates) != 0 {
 		return errors.New("release gates belong to execution or review reports")
 	}

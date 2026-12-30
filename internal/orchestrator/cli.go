@@ -16,8 +16,8 @@ import (
 const usage = "Symphony Local Orchestrator - an isolated local agent workflow\n" +
 	"\nUsage: orchestrator <command> [arguments]\n" +
 	"\nTasks:\n" +
-	"  add <repo> <description> [base-ref]   Queue plan, execution, and review\n" +
-	"  plan <repo> <description> [base-ref]  Queue a read-only plan\n" +
+	"  add <repo> <description> [base-ref] [--profile auto|quick|standard|deep]   Queue plan, execution, and review\n" +
+	"  plan <repo> <description> [base-ref] [--profile auto|quick|standard|deep]  Queue a read-only plan\n" +
 	"  execute <id>                         Promote a completed plan\n" +
 	"  rework <id>                          Authorize one extra round after changes_required\n" +
 	"  pause|resume <id>                    Pause or resume a task\n" +
@@ -87,22 +87,22 @@ func run(k Kit, a []string) error {
 	}
 	switch a[0] {
 	case "add", "plan":
-		if len(a) < 3 || len(a) > 4 {
-			return errors.New("add|plan <repo> <description> [base-ref]")
+		if len(a) < 3 {
+			return errors.New("add|plan <repo> <description> [base-ref] [--profile auto|quick|standard|deep]")
 		}
-		ref := "HEAD"
-		if len(a) == 4 {
-			ref = a[3]
+		ref, profile, e := parseSubmission(a[3:])
+		if e != nil {
+			return e
 		}
 		mode := "auto"
 		if a[0] == "plan" {
 			mode = "plan"
 		}
-		id, e := k.enqueue(a[1], a[2], ref, mode)
+		id, e := k.enqueue(a[1], a[2], ref, mode, profile)
 		if e != nil {
 			return e
 		}
-		fmt.Println(id, "queued")
+		fmt.Println(id, "queued", profile)
 		return k.start()
 	case "start":
 		return k.start()
@@ -176,6 +176,16 @@ func run(k Kit, a []string) error {
 		return k.diff(id)
 	case "show":
 		fmt.Printf("%s %s\n%s\nBase: %s (%s)\nWorkspace: %s\n", id, k.visibleState(id), t.Description, t.Base, t.Ref, k.work(id))
+		fmt.Println("Profile:", k.profileLabel(id, t))
+		var plan Report
+		if readJSON(filepath.Join(k.hist(id), "plan-0.json"), &plan) == nil && plan.ComplexityReason != "" {
+			fmt.Println("Plan complexity evidence:", clean(plan.ComplexityReason))
+		}
+		for _, phase := range phases {
+			if model, timeout, _, err := k.phasePreset(t, id, phase); err == nil {
+				fmt.Printf("%s: %s / %s / %ds\n", phase, model.Model, model.Effort, timeout)
+			}
+		}
 		if r, ok := k.currentResult(id); ok {
 			if r.Status == "approved" {
 				fmt.Println("Approved for human LOCAL review only; not release or delivery.")

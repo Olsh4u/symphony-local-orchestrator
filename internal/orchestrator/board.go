@@ -36,7 +36,7 @@ func (k Kit) board(interactive bool) error {
 				continue
 			}
 			p, _ := os.ReadFile(k.path(id, ".phase"))
-			fmt.Printf("%-16s %-17s %-10s %-12s gates:%d %s\n", id, k.visibleState(id), clean(string(p)), t.Track, len(k.outstandingGates(id)), clean(t.Title))
+			fmt.Printf("%-16s %-17s %-10s %-12s %-13s gates:%d %s\n", id, k.visibleState(id), clean(string(p)), t.Track, k.profileLabel(id, t), len(k.outstandingGates(id)), clean(t.Title))
 		}
 		return nil
 	}
@@ -97,19 +97,23 @@ func (k Kit) board(interactive bool) error {
 			if n == selected {
 				prefix = ">"
 			}
-			fmt.Printf("%s %-16s %-17s %-8s %-12s gates:%d %s\n", prefix, id, k.visibleState(id), clean(string(p)), t.Track, len(k.outstandingGates(id)), clean(t.Title))
+			fmt.Printf("%s %-16s %-17s %-8s %-12s %-13s gates:%d %s\n", prefix, id, k.visibleState(id), clean(string(p)), t.Track, k.profileLabel(id, t), len(k.outstandingGates(id)), clean(t.Title))
 		}
 		if len(ids) == 0 {
 			fmt.Println("No tasks.")
 		} else {
 			id := ids[selected]
 			t, _ := k.task(id)
-			fmt.Printf("\n%s  %s\nbase: %s\n", id, clean(t.Track), t.Base)
+			fmt.Printf("\n%s  %s\nbase: %s\nprofile: %s\n", id, clean(t.Track), t.Base, k.profileLabel(id, t))
 			for _, phase := range phases {
-				m := t.Models[phase]
+				m, timeout, _, err := k.phasePreset(t, id, phase)
 				active, _ := os.ReadFile(k.path(id, ".phase"))
 				badge := phaseBadge(k.state(id), string(active), phase, "")
-				fmt.Printf("  %-8s %s / %s", strings.ToUpper(phase), clean(m.Model), clean(m.Effort))
+				if err != nil {
+					fmt.Printf("  %-8s awaiting profile selection", strings.ToUpper(phase))
+				} else {
+					fmt.Printf("  %-8s %s / %s / %ds", strings.ToUpper(phase), clean(m.Model), clean(m.Effort), timeout)
+				}
 				if badge != "" {
 					fmt.Printf("  < %s >", badge)
 				}

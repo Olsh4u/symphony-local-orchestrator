@@ -40,6 +40,7 @@ The vault bridge accepts only visible, regular Markdown files beneath the config
 
 ```sh
 bin/orchestrator add demo "Implement the smallest change that fixes X" develop
+bin/orchestrator add demo "Investigate a risky migration" develop --profile deep
 bin/orchestrator plan demo "Design X without editing" develop
 bin/orchestrator list
 bin/orchestrator board
@@ -56,6 +57,20 @@ bin/orchestrator start
 Replace task IDs with those returned by `add` or `plan`. The base ref defaults to local HEAD; its commit is resolved and frozen at submission. No fetch or push is performed. Each role gets the same dedicated worktree, with the base and branch checked at every launch. Planning/review are read-only; execution is workspace-write. A validated plan identifies concrete paths or narrowly scoped directory prefixes ending in `/`. The worker compares planned scope with tracked and nonignored untracked changes. The default is two total execution/review rounds (one automatic rework). If both reviews require changes, the task ends as `CHANGES REQUIRED`. The operator may explicitly authorize exactly one further round with `rework <id>`; this archives the original terminal result in `history/<id>/rework-approval.json`, checks the frozen scope and completed reports, and resumes only round three. No fourth round is possible. Blockers pause the task, leaving the worktree in place. Resume a blocker only after addressing its cause; the worker never automatically converts an incomplete executor result into a candidate. The operator alone accepts and integrates work.
 
 A verified local candidate can still have unverified external or release-dependent conditions, such as a production smoke check. Executor/reviewer reports may include an optional `release_gates` array of strings, and the coordinator conservatively carries outstanding gates forward. Real local checks belong in `checks` with their observed results, never in implied release approvals. `LOCAL REVIEW` is a recommendation for human local review only: it never authorizes deployment, merging, or release. `show` and the board distinguish these unresolved conditions; the orchestrator never clears or runs them automatically. Essential unverified local behavior remains a blocker, not a release gate.
+
+### Adaptive task profiles
+
+New tasks default to `auto`. The read-only planner starts with the quick budget, then identifies the smallest justified profile from concrete scope, dependencies, and local risk. Its validated `complexity` and `complexity_reason` checkpoint selects the execution and review budget once. A missing/invalid decision blocks rather than silently increasing effort. Completed plans are never rerun for escalation; subsequent rework retains the same selection. If execution discovers additional risk outside the original scope, stop and let the operator decide.
+
+| Profile | Reasoning effort cap (each role) | Phase timeout cap |
+| --- | --- | --- |
+| quick | low | 180 seconds |
+| standard | high | 600 seconds |
+| deep | each configured role's effort | configured timeout |
+
+Use `--profile quick`, `--profile standard`, or `--profile deep` on a new task to override auto; `plan` accepts the same option. No preset changes model slugs, skips role checks, or exceeds the configured model/effort/time ceilings. New task submissions freeze their model settings and timeout; legacy tasks without a profile retain their configured effort. `list`, `board`, and `show` report the selection.
+
+An approval request from the pinned Symphony runtime immediately blocks the active phase instead of repeatedly retrying. No approval is granted automatically. Inspect the phase log, remove unnecessary privileged operations or arrange a permitted local alternative, then explicitly resume. Sandbox and approval policy are unchanged.
 
 The board refreshes every second; use j/k to select, q to exit. It displays real queue state and phase reports (not a pretend progress percentage). Logs and full reports live under ignored `data/history/`. No token/cost telemetry estimator is included.
 
