@@ -144,7 +144,7 @@ func validateTaskReport(t Task, phase string, r Report) error {
 	return nil
 }
 
-func (k Kit) runPhase(id, phase string, n int, prior []Entry) (Report, error) {
+func (k Kit) runPhase(id, phase string, n int, prior []Entry) (report Report, runErr error) {
 	if exists(filepath.Join(k.Data, "STOP")) || k.state(id) == "PAUSED" {
 		return Report{Status: "blocked", Summary: "paused by operator"}, nil
 	}
@@ -194,6 +194,19 @@ func (k Kit) runPhase(id, phase string, n int, prior []Entry) (Report, error) {
 	if e = c.Start(); e != nil {
 		return Report{}, e
 	}
+	// Local telemetry is only a presentation aid; never make task execution
+	// depend on board metadata being writable.
+	tracePath := filepath.Join(work, "phase-trace.json")
+	trace := PhaseTrace{StartedAt: time.Now().UTC(), Outcome: "running"}
+	_ = writeJSON(tracePath, trace)
+	defer func() {
+		trace.FinishedAt = time.Now().UTC()
+		trace.Outcome = report.Status
+		if runErr != nil || trace.Outcome == "" {
+			trace.Outcome = "error"
+		}
+		_ = writeJSON(tracePath, trace)
+	}()
 	done := make(chan error, 1)
 	go func() { done <- c.Wait() }()
 	stopped := false
